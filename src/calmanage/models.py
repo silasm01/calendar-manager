@@ -35,7 +35,15 @@ class State(str, Enum):
 class User(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str
+    password_hash: Optional[str] = None
     created_at: datetime = ts(default_factory=utcnow)
+
+
+class AppMeta(SQLModel, table=True):
+    """Small key/value store (for example the cookie signing key)."""
+
+    key: str = Field(primary_key=True)
+    value: str
 
 
 class Source(SQLModel, table=True):
@@ -45,6 +53,7 @@ class Source(SQLModel, table=True):
     color: str
     enabled: bool = True
     legacy_name: Optional[str] = None
+    protect: bool = False   # its events block auto-updates (for example work shifts)
 
 
 class Target(SQLModel, table=True):
@@ -104,7 +113,8 @@ class Decision(SQLModel, table=True):
     shared_hash: Optional[str] = None    # content hash of the copy that was shared
     state_before_removal: Optional[State] = None
     decided_at: Optional[datetime] = ts(default=None)
-    decided_by: Optional[str] = None     # web | push | rule | legacy-import
+    decided_by: Optional[str] = None     # web | push | rule | auto-update | legacy-import
+    conflict: Optional[str] = None       # why an auto-update did not happen
     note: str = ""
     updated_at: datetime = ts(default_factory=utcnow)
 
@@ -122,6 +132,16 @@ class SyncRun(SQLModel, table=True):
     removed: int = 0
 
 
+class Copy(SQLModel, table=True):
+    """The copy of one event in one target calendar (planned or sent)."""
+
+    event_key: str = Field(primary_key=True)
+    target_key: str = Field(primary_key=True)
+    copy_uid: str = Field(index=True)
+    render_hash: str                     # hash of the rendered copy
+    updated_at: datetime = ts(default_factory=utcnow)
+
+
 class PlannedWrite(SQLModel, table=True):
     """A write to a target calendar. In dry-run mode this is all that happens."""
 
@@ -129,8 +149,11 @@ class PlannedWrite(SQLModel, table=True):
     created_at: datetime = ts(default_factory=utcnow)
     target_key: str = Field(index=True)
     event_key: str = Field(index=True)
+    copy_uid: str = ""
     op: str                              # put | delete
     summary: str = ""
+    payload: str = ""                    # the iCalendar text a PUT would send
     mode: str = "dry-run"                # dry-run | live
-    status: str = "planned"              # planned | sent | failed
+    status: str = Field(default="planned", index=True)  # planned | sent | failed | superseded
     error: str = ""
+    sent_at: Optional[datetime] = ts(default=None)

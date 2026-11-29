@@ -50,7 +50,10 @@ def test_shared_event_that_moves_becomes_changed(engine, settings, cfg, server):
     server.files[FAMILY_URL] = server.files[FAMILY_URL].replace(b"T094500", b"T101500")
     r = run(engine, settings, cfg, server)["family"]
     assert r.changed == 1
-    assert state_of(engine, DENTIST) == State.CHANGED
+    # Nothing overlaps the new time, so the copy is updated automatically.
+    with Session(engine) as s:
+        d = s.get(Decision, DENTIST)
+        assert (d.state, d.decided_by) == (State.SHARED, "auto-update")
 
 
 def test_changed_event_back_to_shared_time_is_shared_again(engine, settings, cfg, server):

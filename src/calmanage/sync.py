@@ -155,7 +155,8 @@ def sync_source(session: Session, plugin: SourcePlugin, client: httpx.Client, se
 
 def sync_all(engine, settings: Settings, cfg: CalendarConfig, *,
              client_factory: ClientFactory | None = None,
-             only: str | None = None, now: datetime | None = None) -> list[SyncRun] | None:
+             only: str | None = None, now: datetime | None = None,
+             write_client_factory=None) -> list[SyncRun] | None:
     """Sync every enabled source (or only one).
 
     Returns None if another sync is running (syncs run one at a time).
@@ -176,6 +177,17 @@ def sync_all(engine, settings: Settings, cfg: CalendarConfig, *,
                     session.refresh(run)
                     session.expunge(run)
                 runs.append(run)
+        # Changed and removed events: update or delete their copies.
+        # These are dry-run planned writes unless both write locks are open.
+        from .decisions import after_sync
+        from .targets import execute_pending
+        with session_scope(engine) as session:
+            rep = after_sync(session, settings, cfg)
+            if rep.auto_updated or rep.conflicts or rep.copies_removed:
+                log.info("after sync: auto-updated=%d conflicts=%d copies-removed=%d",
+                         rep.auto_updated, rep.conflicts, rep.copies_removed)
+        with session_scope(engine) as session:
+            execute_pending(session, settings, cfg, client_factory=write_client_factory)
     finally:
         _sync_lock.release()
     return runs

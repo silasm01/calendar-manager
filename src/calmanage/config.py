@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     sync_window_days: int = Field(default=90, ge=1, le=730)
     write_mode: WriteMode = WriteMode.DRY_RUN
     api_token: str = ""
+    auth: Literal["required", "disabled"] = "required"   # "disabled" only for local development
+    cookie_secure: Literal["auto", "always", "never"] = "auto"
+    session_days: int = Field(default=30, ge=1, le=365)
+    frontend_dir: Path | None = None   # built UI; default: <package>/../../frontend/build
     http_timeout_seconds: float = 20.0
 
     @field_validator("timezone")
@@ -57,6 +61,7 @@ class SourceConfig(BaseModel):
     color: str = "#5C616A"
     enabled: bool = True
     legacy_name: str | None = None  # name in the old calendar-manager
+    protect: bool = False           # its events block auto-updates (for example work shifts)
 
     @model_validator(mode="after")
     def _has_url(self) -> "SourceConfig":

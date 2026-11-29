@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import event as sa_event
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlalchemy import event as sa_event, inspect
+from sqlmodel import Session, create_engine, select
 
 from . import models  # noqa: F401  (register tables)
 from .config import CalendarConfig
@@ -26,9 +27,30 @@ def make_engine(url: str):
     return engine
 
 
+MIGRATIONS = Path(__file__).parent / "migrations"
+
+
+def _alembic_config(engine):
+    from alembic.config import Config
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS))
+    cfg.set_main_option("sqlalchemy.url", engine.url.render_as_string(hide_password=False))
+    return cfg
+
+
 def init_db(engine) -> None:
-    # Phase 1 creates tables directly. Alembic migrations come with phase 2.
-    SQLModel.metadata.create_all(engine)
+    """Create or upgrade the database schema with Alembic."""
+    from alembic import command
+    tables = set(inspect(engine).get_table_names())
+    if tables and "alembic_version" not in tables:
+        raise RuntimeError(
+            "This database was made by a phase 1 build without migrations. "
+            "Delete it and run 'calmanage sync' again (no calendar data is lost)."
+        )
+    cfg = _alembic_config(engine)
+    with engine.begin() as connection:
+        cfg.attributes["connection"] = connection
+        command.upgrade(cfg, "head")
 
 
 @contextmanager
@@ -55,7 +77,7 @@ def seed_from_config(session: Session, cfg: CalendarConfig) -> None:
     for s in cfg.sources:
         row = session.get(Source, s.key) or Source(key=s.key, name=s.name, kind=s.kind, color=s.color)
         row.name, row.kind, row.color = s.name, s.kind, s.color
-        row.enabled, row.legacy_name = s.enabled, s.legacy_name
+        row.enabled, row.legacy_name, row.protect = s.enabled, s.legacy_name, s.protect
         session.add(row)
         seen_sources.add(s.key)
     for row in session.exec(select(Source)).all():

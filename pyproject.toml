@@ -19,6 +19,7 @@ dependencies = [
     "apscheduler>=3.10,<4",
     "pydantic-settings>=2.2",
     "pyyaml>=6.0",
+    "alembic>=1.13",
 ]
 
 [project.optional-dependencies]
@@ -29,6 +30,9 @@ calmanage = "calmanage.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+calmanage = ["migrations/*.mako", "static/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
