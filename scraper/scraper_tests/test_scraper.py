@@ -233,3 +233,11 @@ def test_read_period_on_new_page_structure():
     assert page.waited == ["[data-user-id='755438'][data-date='2026-12-07']"]
     assert [c.element_id for c in cells] == ["cell;2026-11-09", "cell;2026-11-10"]
     assert len(parse_cells(cells, TZ)) == 1
+
+
+def test_period_url():
+    from calmanage_scraper.samesystem import period_url
+    base = "https://in.samesystem.com/c338d32839/schedule/v2/calendar/full/2026-11-29/employees"
+    assert period_url(base, "2026-12-07") == base.replace("2026-11-29", "2026-12-07")
+    assert period_url(base + "?x=1", "2026-12-07").endswith("/full/2026-12-07/employees?x=1")
+    assert period_url("https://in.samesystem.com/other/page", "2026-12-07") is None

@@ -112,7 +112,11 @@ class Runner:
             log.info("scrape ok: %d shifts", len(shifts))
             return True
         except Exception as exc:  # noqa: BLE001
-            msg = f"{type(exc).__name__}: {exc}".splitlines()[0]
+            lines = f"{type(exc).__name__}: {exc}".splitlines()
+            reasons = [ln.strip(" -") for ln in lines[1:]
+                       if any(k in ln for k in ("intercepts", "not visible", "not enabled", "disabled",
+                                                "waiting for", "outside of the viewport"))]
+            msg = " | ".join([lines[0]] + reasons[-3:])
             self.store.save_failure(msg, now or datetime.now(timezone.utc))
             log.warning("scrape failed: %s", msg)
             return False

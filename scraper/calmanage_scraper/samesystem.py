@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -110,6 +111,28 @@ def _read_period(page, employee_id: str, timeout_ms: int = 30_000, first_day: st
     return [by_date[d] for d in sorted(by_date)]
 
 
+_FULL_DATE = re.compile(r"(/calendar/full/)\d{4}-\d{2}-\d{2}(/|$)")
+
+
+def period_url(url: str, day: str) -> str | None:
+    """The schedule address shows the period that contains the date in it."""
+    new, n = _FULL_DATE.subn(lambda m: f"{m.group(1)}{day}{m.group(2)}", url, count=1)
+    return new if n else None
+
+
+def _open_period(page, day: str, timeout_ms: int) -> None:
+    """Open the period that starts with `day`: by address, else with the button."""
+    url = period_url(page.url, day)
+    if url:
+        page.goto(url)
+        page.wait_for_load_state("networkidle")
+        return
+    # Fallback: the "next" button. Close popups first; then click even if
+    # something covers it.
+    page.keyboard.press("Escape")
+    page.click("[data-test-id='page.calendar.header.navigation.next']", timeout=timeout_ms, force=True)
+
+
 def scrape(cfg: SameSystemConfig, today: date | None = None) -> list[RawCell]:
     from playwright.sync_api import sync_playwright
 
@@ -136,7 +159,7 @@ def scrape(cfg: SameSystemConfig, today: date | None = None) -> list[RawCell]:
             for k in range(1, cfg.periods):
                 last = date.fromisoformat(cells[-1].element_id.split(";")[-1])
                 next_day = (last + timedelta(days=1)).isoformat()
-                page.click("[data-test-id='page.calendar.header.navigation.next']")
+                _open_period(page, next_day, cfg.timeout_ms)
                 more = _read_period(page, cfg.employee_id, cfg.timeout_ms, first_day=next_day)
                 new = [c for c in more if c.element_id not in seen]
                 log.info("period %d: %d new days (from %s)", k + 1, len(new), next_day)
