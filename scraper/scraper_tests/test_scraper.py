@@ -160,3 +160,30 @@ def test_http_endpoints(served):
     status = json.loads(get(base + "/status", "s3cret")[1])
     assert status["shifts"] == 1 and status["last_error"] is None
     assert get(base + "/run", "s3cret", method="POST")[0] == 202
+
+
+def test_config_strips_quotes(monkeypatch):
+    from calmanage_scraper.samesystem import SameSystemConfig
+    monkeypatch.setenv("SAMESYSTEM_EMAIL", "a@b.c")
+    monkeypatch.setenv("SAMESYSTEM_PASSWORD", "x")
+    monkeypatch.setenv("SAMESYSTEM_EMPLOYEE_ID", ' "755438" ')
+    monkeypatch.setenv("SAMESYSTEM_SHIFT_COLOURS", '"#91F073,#55AB43"')
+    cfg = SameSystemConfig.from_env()
+    assert cfg.employee_id == "755438" and cfg.colours == ["#91F073", "#55AB43"]
+
+
+def test_row_not_found_lists_ids_on_the_page():
+    from calmanage_scraper.samesystem import RowNotFound, _read_period
+
+    class Page:
+        def wait_for_selector(self, *a, **k):
+            raise TimeoutError("Timeout 30000ms exceeded")
+
+        def eval_on_selector_all(self, sel, js):
+            return ["111", "222"] if "data-user" in sel else 2
+
+        def evaluate(self, js):
+            return "/schedule"
+
+    with pytest.raises(RowNotFound, match=r"no row for employee '755438' on /schedule: 2 schedule rows, employee IDs on the page: 111, 222"):
+        _read_period(Page(), "755438", 10)

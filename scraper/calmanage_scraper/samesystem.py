@@ -41,12 +41,14 @@ class SameSystemConfig:
                    if not os.environ.get(k)]
         if missing:
             raise RuntimeError(f"missing settings: {', '.join(missing)}")
-        colours = [c.strip() for c in os.environ.get("SAMESYSTEM_SHIFT_COLOURS", "").split(",") if c.strip()]
+        colours = [c.strip().strip("'\"") for c in os.environ.get("SAMESYSTEM_SHIFT_COLOURS", "").strip("'\"").split(",")
+                   if c.strip().strip("'\"")]
         debug = os.environ.get("SCRAPER_DEBUG_DIR", "/data")
         return cls(
             email=os.environ["SAMESYSTEM_EMAIL"],
             password=os.environ["SAMESYSTEM_PASSWORD"],
-            employee_id=os.environ["SAMESYSTEM_EMPLOYEE_ID"].strip(),
+            # Docker keeps quotes in env_file values; remove them.
+            employee_id=os.environ["SAMESYSTEM_EMPLOYEE_ID"].strip().strip("'\"").strip(),
             login_url=os.environ.get("SAMESYSTEM_LOGIN_URL", "https://in.samesystem.com/login"),
             periods=max(1, min(6, int(os.environ.get("SAMESYSTEM_PERIODS", "2")))),
             colours=colours or ["#91F073", "#55AB43"],
@@ -60,8 +62,28 @@ def first_of_month_after(today: date, months: int) -> date:
     return date(today.year + y, m + 1, 1)
 
 
-def _read_period(page, employee_id: str) -> list[RawCell]:
-    row = page.wait_for_selector(f"tr[data-user='{employee_id}'].cal-row", state="attached")
+class RowNotFound(RuntimeError):
+    pass
+
+
+def _read_period(page, employee_id: str, timeout_ms: int = 30_000) -> list[RawCell]:
+    selector = f"tr[data-user='{employee_id}'].cal-row"
+    try:
+        row = page.wait_for_selector(selector, state="attached", timeout=timeout_ms)
+    except Exception as exc:  # noqa: BLE001
+        # Say what the page has, so a wrong ID or a changed page is easy to see.
+        # Only IDs and counts: no names or shift details.
+        try:
+            ids = page.eval_on_selector_all("tr[data-user]", "els => els.map(e => e.getAttribute('data-user'))")
+            cal_rows = page.eval_on_selector_all("tr.cal-row", "els => els.length")
+            path = page.evaluate("location.pathname")
+        except Exception:  # noqa: BLE001
+            ids, cal_rows, path = [], "?", "?"
+        shown = ", ".join(sorted({str(i) for i in ids if i})[:15]) or "none"
+        raise RowNotFound(
+            f"no row for employee {employee_id!r} on {path}: {cal_rows} schedule rows, "
+            f"employee IDs on the page: {shown}"
+        ) from exc
     cells = []
     for div in row.query_selector_all("div"):
         cells.append(RawCell(element_id=div.get_attribute("id") or "",
@@ -89,7 +111,7 @@ def scrape(cfg: SameSystemConfig, today: date | None = None) -> list[RawCell]:
             page.click("text=Hele perioden")
             page.wait_for_load_state("networkidle")
 
-            cells = _read_period(page, cfg.employee_id)
+            cells = _read_period(page, cfg.employee_id, cfg.timeout_ms)
             log.info("period 1: %d cells", len(cells))
             for k in range(1, cfg.periods):
                 target = first_of_month_after(today, k)
@@ -97,7 +119,7 @@ def scrape(cfg: SameSystemConfig, today: date | None = None) -> list[RawCell]:
                 page.click("data-test-id=component.calendar.nextMonth")
                 page.click(f"data-test-id=component.calendar.day-{target.isoformat()}")
                 page.wait_for_load_state("networkidle")
-                more = _read_period(page, cfg.employee_id)
+                more = _read_period(page, cfg.employee_id, cfg.timeout_ms)
                 log.info("period %d (from %s): %d cells", k + 1, target, len(more))
                 cells += more
             return cells
