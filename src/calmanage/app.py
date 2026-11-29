@@ -13,10 +13,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from . import __version__, auth, decisions
+from . import __version__, auth, decisions, rules
 from .config import CalendarConfig, Settings, get_settings, load_calendar_config
 from .db import init_db, make_engine, seed_from_config, session_scope
-from .models import Copy, Decision, Event, PlannedWrite, Route, Source, State, SyncRun
+from .models import Copy, Decision, Event, PlannedWrite, Route, Rule, RuleHit, Source, State, SyncRun
 from .sync import ClientFactory, sync_all
 from .targets import is_live
 
@@ -38,6 +38,18 @@ class ShareBody(BaseModel):
 
 class SkipBody(BaseModel):
     series: bool = False
+
+
+class RuleBody(rules.RuleIn):
+    apply_now: bool = False   # also decide events already in the inbox
+
+
+class MoveBody(BaseModel):
+    direction: Literal["up", "down"]
+
+
+class PreviewBody(BaseModel):
+    conditions: rules.Conditions
 
 
 def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig] = None, *,
@@ -291,6 +303,98 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
                 raise HTTPException(status_code=400, detail=str(exc)) from None
         _execute()
         return {"ok": True, "keys": keys, "write_mode": settings.write_mode.value}
+
+    # ---------- rules ----------
+
+    def rule_out(r: Rule, hits: dict[int, int]) -> dict:
+        cond = rules.conditions_of(r)
+        names = {s.key: s.name for s in cfg.sources}
+        return {"id": r.id, "name": r.name, "enabled": r.enabled, "position": r.position,
+                "conditions": cond.model_dump(), "action": r.action, "privacy": r.privacy,
+                "buffer_before": r.buffer_before, "buffer_after": r.buffer_after,
+                "summary": rules.describe(cond, names), "hits": hits.get(r.id, 0)}
+
+    def hit_counts(session: Session) -> dict[int, int]:
+        out: dict[int, int] = {}
+        for h in session.exec(select(RuleHit).where(col(RuleHit.undone_at).is_(None))).all():
+            if h.rule_id is not None:
+                out[h.rule_id] = out.get(h.rule_id, 0) + 1
+        return out
+
+    @app.get("/api/rules", dependencies=protected)
+    def list_rules(session: SessionDep):
+        counts = hit_counts(session)
+        return [rule_out(r, counts) for r in rules.ordered_rules(session)]
+
+    def _save(body: RuleBody, rule_id: Optional[int]):
+        with session_scope(engine) as s:
+            rule = None
+            if rule_id is not None:
+                rule = s.get(Rule, rule_id)
+                if rule is None:
+                    raise HTTPException(status_code=404, detail="unknown rule")
+            try:
+                rule = rules.save_rule(s, body, cfg, rule)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
+            applied = None
+            if body.apply_now and rule.enabled:
+                applied = rules.apply_rules(s, settings, cfg, only_rule=rule.id).__dict__
+            out = rule_out(rule, hit_counts(s))
+        _execute()
+        return {**out, "applied": applied}
+
+    @app.post("/api/rules", dependencies=protected)
+    def create_rule(body: RuleBody):
+        return _save(body, None)
+
+    @app.put("/api/rules/{rule_id}", dependencies=protected)
+    def update_rule(rule_id: int, body: RuleBody):
+        return _save(body, rule_id)
+
+    @app.delete("/api/rules/{rule_id}", dependencies=protected)
+    def delete_rule(rule_id: int):
+        with session_scope(engine) as s:
+            rule = s.get(Rule, rule_id)
+            if rule is None:
+                raise HTTPException(status_code=404, detail="unknown rule")
+            s.delete(rule)  # its log entries stay, with the rule name
+        return {"ok": True}
+
+    @app.post("/api/rules/{rule_id}/move", dependencies=protected)
+    def move_rule(rule_id: int, body: MoveBody):
+        with session_scope(engine) as s:
+            try:
+                rules.move_rule(s, rule_id, body.direction)
+            except KeyError:
+                raise HTTPException(status_code=404, detail="unknown rule") from None
+        return {"ok": True}
+
+    @app.post("/api/rules/preview", dependencies=protected)
+    def preview_rule(body: PreviewBody, session: SessionDep):
+        found = rules.preview(session, body.conditions, settings.tz)
+        return {"count": len(found), "open": sum(1 for *_, o in found if o),
+                "events": [{**event_out(ev, d), "would_decide": o} for ev, d, o in found[:50]]}
+
+    @app.get("/api/rule-log", dependencies=protected)
+    def rule_log(session: SessionDep, limit: int = Query(50, ge=1, le=500)):
+        q = select(RuleHit).order_by(col(RuleHit.id).desc()).limit(limit)
+        out = []
+        for h in session.exec(q).all():
+            ev = session.get(Event, h.event_key)
+            out.append({**h.model_dump(mode="json"),
+                        "event": event_out(ev, session.get(Decision, h.event_key)) if ev else None})
+        return out
+
+    @app.post("/api/rule-log/{hit_id}/undo", dependencies=protected)
+    def undo_hit(hit_id: int):
+        with session_scope(engine) as s:
+            try:
+                rules.undo(s, settings, cfg, hit_id)
+            except rules.UndoError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
+        _execute()
+        return {"ok": True, "write_mode": settings.write_mode.value}
 
     def _execute():
         from .targets import execute_pending

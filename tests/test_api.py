@@ -138,3 +138,29 @@ def test_ui_serves_index_and_blocks_path_escape(settings, cfg, server, tmp_path)
         assert c.get("/week").text == "<html>app</html>"     # SPA route
         assert c.get("/_app/x.js").text == "js"
         assert "secret" not in c.get("/..%2fsecret.txt").text
+
+
+def test_rules_api_flow(settings, cfg, server):
+    c, _ = client_for(settings, cfg, server)
+    with c:
+        c.post("/api/sync")
+        p = c.post("/api/rules/preview", json={"conditions": {"title_any": ["climbing"]}}).json()
+        assert p["count"] == 5 and p["open"] == 5
+        r = c.post("/api/rules", json={"name": "Climbing", "conditions": {"title_any": ["climbing"]},
+                                       "action": "share", "privacy": "title", "apply_now": True}).json()
+        assert r["applied"]["shared"] == 5 and r["summary"] == 'title has "climbing"'
+        assert all(e["title"].lower().find("climbing") < 0 for e in c.get("/api/inbox").json())
+        second = c.post("/api/rules", json={"name": "Skip", "action": "skip"}).json()
+        assert second["applied"] is None
+        c.post(f"/api/rules/{second['id']}/move", json={"direction": "up"})
+        assert [x["name"] for x in c.get("/api/rules").json()] == ["Skip", "Climbing"]
+        log = c.get("/api/rule-log").json()
+        assert len(log) == 5 and log[0]["rule_name"] == "Climbing"
+        assert c.post(f"/api/rule-log/{log[0]['id']}/undo").json()["ok"]
+        assert c.post(f"/api/rule-log/{log[0]['id']}/undo").status_code == 400
+        assert log[0]["event_key"] in {e["key"] for e in c.get("/api/inbox").json()}
+        bad = c.post("/api/rules", json={"name": "x", "conditions": {"sources": ["nope"]}})
+        assert bad.status_code == 400
+        assert c.post("/api/rules", json={"name": "x", "conditions": {"start_after": "9"}}).status_code == 422
+        assert c.delete(f"/api/rules/{second['id']}").json()["ok"]
+        assert c.put("/api/rules/999", json={"name": "x"}).status_code == 404

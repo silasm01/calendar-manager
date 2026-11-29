@@ -263,3 +263,14 @@ def replan_all(session: Session, settings: Settings, cfg: CalendarConfig) -> int
         session.flush()
         n += _write_copies(session, settings, cfg, ev, d)
     return n
+
+
+def reset(session: Session, settings: Settings, cfg: CalendarConfig, key: str, *, by: str) -> None:
+    """Put an event back in the inbox: delete its copies, state NEW."""
+    event, d = _get(session, key)
+    _delete_all_copies(session, settings, cfg, event)
+    now = utcnow()
+    d.state, d.shared_hash, d.conflict = State.NEW, None, None
+    d.privacy = d.buffer_before = d.buffer_after = None
+    d.decided_at, d.decided_by, d.updated_at = now, by, now
+    session.add(d)

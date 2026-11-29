@@ -115,3 +115,56 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
 }
 
 export const ek = (key: string) => encodeURIComponent(key);
+
+export interface Conditions {
+  sources: string[];
+  title_any: string[];
+  title_none: string[];
+  all_day: boolean | null;
+  recurring: boolean | null;
+  free: boolean | null;
+  weekdays: number[];
+  start_after: string | null;
+  end_before: string | null;
+  min_minutes: number | null;
+  max_minutes: number | null;
+}
+
+export type RuleAction = 'share' | 'skip' | 'ask';
+
+export interface Rule {
+  id: number;
+  name: string;
+  enabled: boolean;
+  position: number;
+  conditions: Conditions;
+  action: RuleAction;
+  privacy: Privacy | null;
+  buffer_before: number | null;
+  buffer_after: number | null;
+  summary: string;
+  hits: number;
+}
+
+export interface RuleLogEntry {
+  id: number;
+  rule_id: number | null;
+  rule_name: string;
+  event_key: string;
+  event_title: string;
+  action: RuleAction;
+  created_at: string;
+  undone_at: string | null;
+  event: EventItem | null;
+}
+
+export interface Preview {
+  count: number;
+  open: number;
+  events: (EventItem & { would_decide: boolean })[];
+}
+
+export const emptyConditions = (): Conditions => ({
+  sources: [], title_any: [], title_none: [], all_day: null, recurring: null, free: null,
+  weekdays: [], start_after: null, end_before: null, min_minutes: null, max_minutes: null
+});

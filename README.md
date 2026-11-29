@@ -5,11 +5,11 @@ if it is shared, and how much the other calendar shows.
 
 This is a rewrite of [calendar-manager](https://github.com/silasm01/calendar-manager).
 
-## Status: phase 2 (inbox and decisions)
+## Status: phase 3 (rules)
 
 | Works now | Comes later |
 | --- | --- |
-| ICS sources (for example Google Calendar secret addresses) | Rules (phase 3) |
+| ICS sources (for example Google Calendar secret addresses) | |
 | Recurring events, moved and deleted occurrences, all-day events | PWA install and Web Push (phase 4) |
 | Background sync every 10 minutes | Work-shift scraper plugin (phase 5) |
 | Web UI: inbox, event details, week view, settings | |
@@ -17,6 +17,7 @@ This is a rewrite of [calendar-manager](https://github.com/silasm01/calendar-man
 | Changed events update their copy automatically, unless the new time overlaps a shared event or a protected source (work) | |
 | Deleted events get their copy deleted | |
 | Login (one user), API token, read-only import from the old app | |
+| Rules: share, skip or "ask me" by calendar, title words, all-day, repeats, free/busy, weekday, time of day and length; first match wins; preview, log and undo | |
 
 ## Write safety
 
@@ -117,8 +118,22 @@ Its events stop automatic updates of other events that move onto them.
 | POST | `/api/login`, `/api/logout` | Session cookie |
 | GET | `/api/me` | Login state, write mode, time zone |
 | POST | `/api/sync` | Sync now (optional `?source=`) |
+| GET, POST | `/api/rules` | List or create rules (`apply_now` decides the current inbox too) |
+| PUT, DELETE | `/api/rules/{id}` | Change or delete a rule |
+| POST | `/api/rules/{id}/move` | `{"direction": "up"}` or `"down"` |
+| POST | `/api/rules/preview` | Events that conditions match now |
+| GET | `/api/rule-log` | Rule decisions |
+| POST | `/api/rule-log/{id}/undo` | Undo a rule decision |
 | GET | `/api/sync-runs` | Last sync runs, with errors |
 | GET | `/api/planned-writes` | Writes the dry-run mode did not send |
+
+## Rules
+
+Rules decide new events. The app tests them from top to bottom, and the
+first rule that matches decides (share, skip, or "ask me", which keeps the
+event in the inbox). Rules never change an event you decided yourself, and
+an event is tested only once. Each rule decision is in the log on the Rules
+page, with Undo. Rules are stored in the database and edited in the app.
 
 ## How events are stored
 

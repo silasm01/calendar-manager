@@ -150,6 +150,7 @@
           {ev.state === 'shared' ? 'Update copy' : 'Share'}
         </button>
       </div>
+      <a class="rule-link small" href="/rules?from={ek(ev.key)}" onclick={() => dialog?.close()}>Make a rule from this</a>
       {#if store.me?.write_mode !== 'live'}
         <p class="tiny center">Dry run: the app saves the decision but sends nothing to the calendars.</p>
       {/if}
@@ -178,6 +179,7 @@
   .check input { width: 20px; height: 20px; accent-color: var(--accent); }
   .big { height: 52px; border-radius: 14px; font-size: 15px; }
   .center { text-align: center; margin: -4px 0 0; }
+  .rule-link { align-self: center; padding: 8px; min-height: 44px; display: inline-flex; align-items: center; }
   @media (min-width: 700px) {
     dialog { margin: auto; max-width: 480px; }
     .sheet { border-radius: 20px; padding-bottom: 20px; }

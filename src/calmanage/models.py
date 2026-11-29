@@ -157,3 +157,32 @@ class PlannedWrite(SQLModel, table=True):
     status: str = Field(default="planned", index=True)  # planned | sent | failed | superseded
     error: str = ""
     sent_at: Optional[datetime] = ts(default=None)
+
+
+class Rule(SQLModel, table=True):
+    """A rule decides new events. Rules are tested by position; the first match wins."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    enabled: bool = True
+    position: int = Field(default=0, index=True)
+    conditions: str = "{}"               # JSON, see calmanage.rules.Conditions
+    action: str = "ask"                  # share | skip | ask
+    privacy: Optional[str] = None        # share only; None = route default
+    buffer_before: Optional[int] = None
+    buffer_after: Optional[int] = None
+    created_at: datetime = ts(default_factory=utcnow)
+    updated_at: datetime = ts(default_factory=utcnow)
+
+
+class RuleHit(SQLModel, table=True):
+    """Log of rule decisions. An event with a hit is not tested again."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    rule_id: Optional[int] = Field(default=None, index=True)
+    rule_name: str = ""
+    event_key: str = Field(index=True)
+    event_title: str = ""
+    action: str
+    created_at: datetime = ts(default_factory=utcnow)
+    undone_at: Optional[datetime] = ts(default=None)

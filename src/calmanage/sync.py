@@ -186,6 +186,10 @@ def sync_all(engine, settings: Settings, cfg: CalendarConfig, *,
             if rep.auto_updated or rep.conflicts or rep.copies_removed:
                 log.info("after sync: auto-updated=%d conflicts=%d copies-removed=%d",
                          rep.auto_updated, rep.conflicts, rep.copies_removed)
+        # New events: let the rules decide (the rest waits in the inbox).
+        from .rules import apply_rules
+        with session_scope(engine) as session:
+            apply_rules(session, settings, cfg)
         with session_scope(engine) as session:
             execute_pending(session, settings, cfg, client_factory=write_client_factory)
     finally:
