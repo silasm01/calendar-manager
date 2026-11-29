@@ -112,6 +112,61 @@ def cmd_import_legacy(args) -> int:
     return 1 if rep.errors else 0
 
 
+def cmd_set_password(args) -> int:
+    import getpass
+
+    from .auth import set_password
+    from .db import session_scope
+    settings, cfg = _setup(args)
+    engine = _engine(settings, cfg)
+    if args.stdin:
+        pw = sys.stdin.readline().rstrip("\n")
+    else:
+        pw = getpass.getpass("New password: ")
+        if pw != getpass.getpass("Again: "):
+            print("the passwords are not the same")
+            return 1
+    try:
+        with session_scope(engine) as s:
+            set_password(s, pw)
+    except ValueError as exc:
+        print(exc)
+        return 1
+    print("password set")
+    return 0
+
+
+def cmd_planned(args) -> int:
+    from sqlmodel import Session
+
+    from .models import PlannedWrite
+    settings, cfg = _setup(args)
+    engine = _engine(settings, cfg)
+    with Session(engine) as s:
+        q = select(PlannedWrite).order_by(col(PlannedWrite.id).desc()).limit(args.limit)
+        if not args.all:
+            q = q.where(PlannedWrite.status != "superseded")
+        rows = s.exec(q).all()
+    for w in reversed(rows):
+        print(f"#{w.id:<5} {w.created_at:%Y-%m-%d %H:%M} {w.mode:7} {w.status:10} {w.op:6} "
+              f"{w.target_key:16} {w.summary}")
+        if args.payload and w.payload:
+            print("      " + w.payload.replace("\r\n", "\n      ").rstrip())
+    print(f"{len(rows)} planned writes (write mode: {settings.write_mode.value})")
+    return 0
+
+
+def cmd_replan(args) -> int:
+    from .db import session_scope
+    from .decisions import replan_all
+    settings, cfg = _setup(args)
+    engine = _engine(settings, cfg)
+    with session_scope(engine) as s:
+        n = replan_all(s, settings, cfg)
+    print(f"planned {n} writes (write mode: {settings.write_mode.value})")
+    return 0
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
@@ -143,6 +198,18 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("import-legacy", help="read decisions from the old app (read-only)")
     sp.add_argument("--old-db", help="path to the old calmanage.db (opened read-only)")
     sp.set_defaults(fn=cmd_import_legacy)
+
+    sp = sub.add_parser("set-password", help="set the login password")
+    sp.add_argument("--stdin", action="store_true", help="read the password from stdin")
+    sp.set_defaults(fn=cmd_set_password)
+
+    sp = sub.add_parser("planned", help="show planned writes (what dry-run did not send)")
+    sp.add_argument("--limit", type=int, default=50)
+    sp.add_argument("--all", action="store_true", help="also show superseded writes")
+    sp.add_argument("--payload", action="store_true", help="show the iCalendar text")
+    sp.set_defaults(fn=cmd_planned)
+
+    sub.add_parser("replan", help="plan a PUT for every shared event (after going live)").set_defaults(fn=cmd_replan)
 
     sp = sub.add_parser("serve", help="run the API and the background sync")
     sp.add_argument("--host", default="127.0.0.1")

@@ -1,40 +1,59 @@
-"""FastAPI app with the background sync scheduler.
-
-Phase 1 API is read-mostly: health, sources, events, inbox, sync runs,
-planned writes, and a "sync now" trigger. Decisions come in phase 2.
-"""
-
+"""FastAPI app: API, login, background sync, and the built web UI."""
 
 import logging
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Optional
+from pathlib import Path
+from typing import Annotated, Literal, Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from . import __version__
+from . import __version__, auth, decisions
 from .config import CalendarConfig, Settings, get_settings, load_calendar_config
 from .db import init_db, make_engine, seed_from_config, session_scope
-from .models import Decision, Event, PlannedWrite, Source, State, SyncRun
+from .models import Copy, Decision, Event, PlannedWrite, Route, Source, State, SyncRun
 from .sync import ClientFactory, sync_all
+from .targets import is_live
 
 log = logging.getLogger(__name__)
 
+PACKAGE_STATIC = Path(__file__).parent / "static"
+
+
+class LoginBody(BaseModel):
+    password: str = Field(min_length=1, max_length=512)
+
+
+class ShareBody(BaseModel):
+    privacy: Optional[Literal["busy", "title", "full"]] = None
+    buffer_before: Optional[int] = Field(default=None, ge=0, le=720)
+    buffer_after: Optional[int] = Field(default=None, ge=0, le=720)
+    series: bool = False
+
+
+class SkipBody(BaseModel):
+    series: bool = False
+
 
 def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig] = None, *,
-               client_factory: Optional[ClientFactory] = None, start_scheduler: bool = True) -> FastAPI:
+               client_factory: Optional[ClientFactory] = None, write_client_factory=None,
+               start_scheduler: bool = True) -> FastAPI:
     settings = settings or get_settings()
     cfg = cfg or load_calendar_config(settings.config)
     engine = make_engine(settings.database_url)
     init_db(engine)
     with session_scope(engine) as s:
         seed_from_config(s, cfg)
+    throttle = auth.LoginThrottle()
 
     def run_sync(only: str | None = None):
-        return sync_all(engine, settings, cfg, client_factory=client_factory, only=only)
+        return sync_all(engine, settings, cfg, client_factory=client_factory, only=only,
+                        write_client_factory=write_client_factory)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -57,15 +76,35 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
         with Session(engine) as session:
             yield session
 
-    def auth(authorization: Annotated[Optional[str], Header()] = None):
-        if not settings.api_token:
-            return
-        expected = f"Bearer {settings.api_token}"
-        if not authorization or not secrets.compare_digest(authorization, expected):
-            raise HTTPException(status_code=401, detail="missing or wrong token")
-
     SessionDep = Annotated[Session, Depends(get_session)]
-    protected = [Depends(auth)]
+
+    def require_auth(request: Request, session: SessionDep,
+                     authorization: Annotated[Optional[str], Header()] = None,
+                     x_calmanage: Annotated[Optional[str], Header()] = None):
+        if settings.auth == "disabled":
+            return
+        if settings.api_token and authorization and secrets.compare_digest(
+                authorization, f"Bearer {settings.api_token}"):
+            return
+        user_id = auth.read_token(session, request.cookies.get(auth.COOKIE))
+        if user_id is None:
+            raise HTTPException(status_code=401, detail="log in first")
+        # Cookie requests that change data must carry a custom header.
+        # A form on another site cannot send it (CSRF protection).
+        if request.method not in ("GET", "HEAD") and x_calmanage != "1":
+            raise HTTPException(status_code=403, detail="missing X-CalManage header")
+
+    protected = [Depends(require_auth)]
+
+    def cookie_secure(request: Request) -> bool:
+        if settings.cookie_secure == "always":
+            return True
+        if settings.cookie_secure == "never":
+            return False
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        return proto == "https"
+
+    # ---------- helpers ----------
 
     def event_out(ev: Event, d: Decision | None) -> dict:
         return {
@@ -76,16 +115,52 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
             "all_day": ev.all_day, "start_date": ev.start_date, "end_date": ev.end_date,
             "title": ev.title, "description": ev.description, "location": ev.location,
             "busy": ev.busy, "removed": ev.removed_at is not None,
+            "first_seen": ev.first_seen.replace(tzinfo=timezone.utc).isoformat(),
             "state": (d.state.value if d else State.NEW.value),
             "privacy": d.privacy if d else None,
             "buffer_before": d.buffer_before if d else None,
             "buffer_after": d.buffer_after if d else None,
             "decided_by": d.decided_by if d else None,
+            "conflict": d.conflict if d else None,
         }
+
+    # ---------- public ----------
 
     @app.get("/health")
     def health():
         return {"ok": True, "version": __version__, "write_mode": settings.write_mode.value}
+
+    @app.get("/api/me")
+    def me(request: Request, session: SessionDep):
+        user = auth.owner(session)
+        logged_in = settings.auth == "disabled" or auth.read_token(
+            session, request.cookies.get(auth.COOKIE)) is not None
+        return {"logged_in": logged_in, "password_set": bool(user and user.password_hash),
+                "auth": settings.auth, "write_mode": settings.write_mode.value,
+                "timezone": settings.timezone, "version": __version__}
+
+    @app.post("/api/login")
+    def login(body: LoginBody, request: Request, response: Response, session: SessionDep):
+        if throttle.blocked():
+            raise HTTPException(status_code=429, detail="too many attempts; wait 5 minutes")
+        user = auth.owner(session)
+        if not user or not user.password_hash:
+            raise HTTPException(status_code=409, detail="no password set; run 'calmanage set-password'")
+        if not auth.verify_password(body.password, user.password_hash):
+            throttle.fail()
+            raise HTTPException(status_code=401, detail="wrong password")
+        throttle.reset()
+        token = auth.make_token(session, user.id, settings.session_days)
+        response.set_cookie(auth.COOKIE, token, max_age=settings.session_days * 86400, httponly=True,
+                            samesite="lax", secure=cookie_secure(request), path="/")
+        return {"ok": True}
+
+    @app.post("/api/logout")
+    def logout(response: Response):
+        response.delete_cookie(auth.COOKIE, path="/")
+        return {"ok": True}
+
+    # ---------- read ----------
 
     @app.get("/api/sources", dependencies=protected)
     def sources(session: SessionDep):
@@ -94,8 +169,19 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
             last = session.exec(select(SyncRun).where(SyncRun.source_key == src.key)
                                 .order_by(col(SyncRun.id).desc())).first()
             out.append({"key": src.key, "name": src.name, "kind": src.kind, "color": src.color,
-                        "enabled": src.enabled,
+                        "enabled": src.enabled, "protect": src.protect,
                         "last_sync": last.model_dump(mode="json") if last else None})
+        return out
+
+    @app.get("/api/routes", dependencies=protected)
+    def routes(session: SessionDep):
+        out = []
+        for r in session.exec(select(Route)).all():
+            try:
+                live = is_live(cfg.target(r.target_key), settings)
+            except KeyError:
+                live = False
+            out.append({**r.model_dump(), "live": live})
         return out
 
     @app.get("/api/events", dependencies=protected)
@@ -122,18 +208,56 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
 
     @app.get("/api/inbox", dependencies=protected)
     def inbox(session: SessionDep):
-        """Events that need a decision: new, changed, and removed ones that were shared."""
+        """Events that need a decision: new ones, and changed ones that could not auto-update."""
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         q = (select(Event, Decision).join(Decision, Decision.event_key == Event.key)
-             .where(col(Decision.state).in_([State.NEW, State.CHANGED, State.REMOVED]))
-             .where(Event.end > now)
+             .where(col(Decision.state).in_([State.NEW, State.CHANGED]))
+             .where(col(Event.removed_at).is_(None), Event.end > now)
              .order_by(col(Event.start)))
+        return [event_out(ev, d) for ev, d in session.exec(q).all()]
+
+    @app.get("/api/events/{key:path}", dependencies=protected)
+    def event_detail(key: str, session: SessionDep):
+        ev = session.get(Event, key)
+        if ev is None:
+            raise HTTPException(status_code=404, detail="unknown event")
+        d = session.get(Decision, key) or Decision(event_key=key)
+        targets = []
+        for r in decisions.routes_for(session, ev.source_key):
+            eff = decisions.effective(d, r)
+            copy = session.get(Copy, (key, r.target_key))
+            try:
+                tname = cfg.target(r.target_key).name
+                live = is_live(cfg.target(r.target_key), settings)
+            except KeyError:
+                tname, live = r.target_key, False
+            targets.append({
+                "target": r.target_key, "name": tname, "live": live,
+                "privacy": eff.privacy, "buffer_before": eff.buffer_before, "buffer_after": eff.buffer_after,
+                "has_copy": copy is not None,
+                "overlaps": [o.describe(settings.tz) for o in decisions.overlaps(session, ev, eff)],
+            })
+        series = decisions.series_keys(session, ev)
+        return {**event_out(ev, d), "targets": targets, "series_count": len(series)}
+
+    @app.get("/api/sync-runs", dependencies=protected)
+    def sync_runs(session: SessionDep, limit: int = Query(20, ge=1, le=500)):
+        q = select(SyncRun).order_by(col(SyncRun.id).desc()).limit(limit)
+        return [r.model_dump(mode="json") for r in session.exec(q).all()]
+
+    @app.get("/api/planned-writes", dependencies=protected)
+    def planned_writes(session: SessionDep, limit: int = Query(100, ge=1, le=1000),
+                       include_payload: bool = False):
+        q = select(PlannedWrite).order_by(col(PlannedWrite.id).desc()).limit(limit)
         out = []
-        for ev, d in session.exec(q).all():
-            if d.state == State.REMOVED and d.state_before_removal not in (State.SHARED, State.CHANGED):
-                continue
-            out.append(event_out(ev, d))
+        for w in session.exec(q).all():
+            row = w.model_dump(mode="json")
+            if not include_payload:
+                row.pop("payload", None)
+            out.append(row)
         return out
+
+    # ---------- change ----------
 
     @app.post("/api/sync", dependencies=protected)
     def sync_now(source: Optional[str] = None):
@@ -144,15 +268,49 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
             raise HTTPException(status_code=409, detail="a sync is already running")
         return [r.model_dump(mode="json") for r in runs]
 
-    @app.get("/api/sync-runs", dependencies=protected)
-    def sync_runs(session: SessionDep, limit: int = Query(20, ge=1, le=500)):
-        q = select(SyncRun).order_by(col(SyncRun.id).desc()).limit(limit)
-        return [r.model_dump(mode="json") for r in session.exec(q).all()]
+    @app.post("/api/events/{key:path}/share", dependencies=protected)
+    def share(key: str, body: ShareBody):
+        with session_scope(engine) as s:
+            try:
+                keys = decisions.share(s, settings, cfg, key, by="web", privacy=body.privacy,
+                                       buffer_before=body.buffer_before, buffer_after=body.buffer_after,
+                                       series=body.series)
+            except decisions.DecisionError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
+        _execute()
+        return {"ok": True, "keys": keys, "write_mode": settings.write_mode.value}
 
-    @app.get("/api/planned-writes", dependencies=protected)
-    def planned_writes(session: SessionDep, limit: int = Query(100, ge=1, le=1000)):
-        q = select(PlannedWrite).order_by(col(PlannedWrite.id).desc()).limit(limit)
-        return [w.model_dump(mode="json") for w in session.exec(q).all()]
+    @app.post("/api/events/{key:path}/skip", dependencies=protected)
+    def skip(key: str, body: SkipBody):
+        with session_scope(engine) as s:
+            try:
+                keys = decisions.skip(s, settings, cfg, key, by="web", series=body.series)
+            except decisions.DecisionError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
+        _execute()
+        return {"ok": True, "keys": keys, "write_mode": settings.write_mode.value}
+
+    def _execute():
+        from .targets import execute_pending
+        with session_scope(engine) as s:
+            execute_pending(s, settings, cfg, client_factory=write_client_factory)
+
+    # ---------- web UI ----------
+
+    static_dir = settings.frontend_dir or PACKAGE_STATIC
+    index = static_dir / "index.html"
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def ui(path: str):
+        if path.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        if not index.exists():
+            return JSONResponse({"detail": "web UI not built (cd frontend && npm run build)"}, status_code=404)
+        candidate = (static_dir / path).resolve()
+        if path and candidate.is_file() and static_dir.resolve() in candidate.parents:
+            headers = {"Cache-Control": "public, max-age=31536000, immutable"} if "/immutable/" in path else {}
+            return FileResponse(candidate, headers=headers)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
     app.state.engine = engine
     app.state.settings = settings
