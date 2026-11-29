@@ -5,19 +5,18 @@ if it is shared, and how much the other calendar shows.
 
 This is a rewrite of [calendar-manager](https://github.com/silasm01/calendar-manager).
 
-## Status: phase 1 (sync core)
-
-Phase 1 reads your calendars and keeps a correct list of events and
-decision states. **It does not write to any calendar.**
+## Status: phase 2 (inbox and decisions)
 
 | Works now | Comes later |
 | --- | --- |
-| ICS sources (for example Google Calendar secret addresses) | Inbox UI and decisions (phase 2) |
-| Recurring events, moved and deleted occurrences, all-day events | Real writes to CalDAV/Radicale (phase 2) |
-| Background sync every 10 minutes | Rules (phase 3) |
-| States: new, shared, skipped, changed, removed | PWA and Web Push (phase 4) |
-| Read-only import from the old app | Work-shift scraper plugin (phase 5) |
-| API and command line | Login (phase 2); use the optional API token now |
+| ICS sources (for example Google Calendar secret addresses) | Rules (phase 3) |
+| Recurring events, moved and deleted occurrences, all-day events | PWA install and Web Push (phase 4) |
+| Background sync every 10 minutes | Work-shift scraper plugin (phase 5) |
+| Web UI: inbox, event details, week view, settings | |
+| Share or skip one event or a whole series; privacy level; buffers | |
+| Changed events update their copy automatically, unless the new time overlaps a shared event or a protected source (work) | |
+| Deleted events get their copy deleted | |
+| Login (one user), API token, read-only import from the old app | |
 
 ## Write safety
 
@@ -25,11 +24,15 @@ calmanage cannot change a calendar by accident:
 
 1. All reads use an HTTP client that refuses `PUT`, `POST`, `DELETE` and
    every other method that can change data.
-2. Writes go through a write guard. A real write needs **both**
+2. Every change to a target is first a **planned write** in the database,
+   with the exact iCalendar text. You can see them on the Settings page or
+   with `calmanage planned --payload`.
+3. A planned write is sent only when **both** locks are open:
    `CALMANAGE_WRITE_MODE=live` **and** `allow_writes: true` on the target.
-   Otherwise the app only stores a "planned write" in its database.
-3. Phase 1 has no live writer. If you open both locks, the app stops with
-   an error and writes nothing.
+   The default is `dry-run` and `allow_writes: false`.
+4. A write planned in dry-run mode is never sent later, also not after you
+   switch to live mode. To go live, open both locks and run
+   `calmanage replan`: this plans a new write for every shared event.
 
 The legacy import reads the old blocked calendars with `GET` only, and
 opens the old SQLite file read-only.
@@ -40,18 +43,28 @@ opens the old SQLite file read-only.
 cp .env.example .env              # fill in the feed URLs
 cp config.example.yaml config.yaml
 pip install -e ".[dev]"
+(cd frontend && npm ci && npm run build)   # builds the web UI into the package
+calmanage set-password            # the login password
 calmanage check                   # checks config and environment
 calmanage sync                    # one sync now
 calmanage events --state new      # list events that need a decision
-calmanage serve                   # API on http://127.0.0.1:8000 + background sync
+calmanage serve                   # web UI and API on http://127.0.0.1:8000 + background sync
+calmanage planned                 # what dry-run mode did not send
 ```
+
+For UI work, run `calmanage serve` and `cd frontend && npm run dev`. Vite
+sends `/api` calls to port 8000.
 
 With Docker:
 
 ```sh
 docker compose up -d --build
+docker compose exec calmanage calmanage set-password
 curl http://127.0.0.1:8000/health
 ```
+
+Put it behind your reverse proxy with HTTPS. The session cookie is marked
+`Secure` when the proxy sends `X-Forwarded-Proto: https`.
 
 ### Import decisions from the old app (read-only)
 
@@ -83,16 +96,26 @@ more sources and routes at any time; nothing is fixed to two calendars.
 | `CALMANAGE_SYNC_INTERVAL_MINUTES` | `10` | Time between syncs |
 | `CALMANAGE_SYNC_WINDOW_DAYS` | `90` | How far ahead to sync |
 | `CALMANAGE_WRITE_MODE` | `dry-run` | `dry-run` or `live` (see Write safety) |
-| `CALMANAGE_API_TOKEN` | empty | If set, the API needs `Authorization: Bearer <token>` |
+| `CALMANAGE_API_TOKEN` | empty | Optional token for scripts: `Authorization: Bearer <token>` |
+| `CALMANAGE_AUTH` | `required` | `disabled` only for local development |
+| `CALMANAGE_COOKIE_SECURE` | `auto` | `auto`, `always` or `never` |
 
-## API (phase 1)
+A source with `protect: true` (for example work shifts) needs no decision.
+Its events stop automatic updates of other events that move onto them.
+
+## API
 
 | Method | Path | Result |
 | --- | --- | --- |
 | GET | `/health` | Version and write mode |
 | GET | `/api/sources` | Sources with their last sync result |
 | GET | `/api/events` | Events; filter with `state`, `source`, `start`, `end` |
-| GET | `/api/inbox` | Events that need a decision |
+| GET | `/api/inbox` | New events, and changed events that could not update |
+| GET | `/api/events/{key}` | One event with its targets and overlaps |
+| POST | `/api/events/{key}/share` | Share; body: `privacy`, `buffer_before`, `buffer_after`, `series` |
+| POST | `/api/events/{key}/skip` | Skip; body: `series` |
+| POST | `/api/login`, `/api/logout` | Session cookie |
+| GET | `/api/me` | Login state, write mode, time zone |
 | POST | `/api/sync` | Sync now (optional `?source=`) |
 | GET | `/api/sync-runs` | Last sync runs, with errors |
 | GET | `/api/planned-writes` | Writes the dry-run mode did not send |
@@ -111,10 +134,14 @@ occurrence that moves keeps its key and its decision.
 | changed | Shared, but the event changed after that |
 | removed | Deleted at the source. A failed fetch never removes events. |
 
+POST requests with the session cookie must send the header
+`X-CalManage: 1`.
+
 ## Tests
 
 ```sh
 pytest -q
+(cd frontend && npm run check)
 ```
 
 ## Licence

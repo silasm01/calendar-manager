@@ -1,3 +1,12 @@
+# --- web UI ---
+FROM node:22-alpine AS web
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN mkdir -p /build/src/calmanage && npm run build
+
+# --- app ---
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -8,6 +17,7 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
+COPY --from=web /build/src/calmanage/static ./src/calmanage/static
 RUN pip install . && useradd --create-home --uid 1000 calmanage \
     && mkdir -p /data /config && chown calmanage /data
 

@@ -210,9 +210,11 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
     def inbox(session: SessionDep):
         """Events that need a decision: new ones, and changed ones that could not auto-update."""
         now = datetime.now(timezone.utc).replace(tzinfo=None)
+        routed = select(Route.source_key).where(Route.enabled == True)  # noqa: E712
         q = (select(Event, Decision).join(Decision, Decision.event_key == Event.key)
              .where(col(Decision.state).in_([State.NEW, State.CHANGED]))
              .where(col(Event.removed_at).is_(None), Event.end > now)
+             .where(col(Event.source_key).in_(routed))  # sources with no route need no decision
              .order_by(col(Event.start)))
         return [event_out(ev, d) for ev, d in session.exec(q).all()]
 

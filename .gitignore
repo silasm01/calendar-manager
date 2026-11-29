@@ -11,3 +11,7 @@ __pycache__/
 dist/
 build/
 data/
+# built web UI (made by "npm run build" in frontend/)
+src/calmanage/static/
+frontend/node_modules/
+frontend/.svelte-kit/

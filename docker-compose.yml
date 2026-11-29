@@ -10,8 +10,7 @@ services:
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       - calmanage-data:/data
-    # Bound to localhost only. Put Nginx Proxy Manager (or Tailscale serve)
-    # in front of it; there is no login before phase 2.
+    # Bound to localhost only. Put Nginx Proxy Manager (with HTTPS) in front.
     ports:
       - "127.0.0.1:8000:8000"
 

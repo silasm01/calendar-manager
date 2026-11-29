@@ -132,7 +132,7 @@ def test_changed_event_that_overlaps_work_is_not_auto_updated(engine, settings, 
     with Session(engine) as s:
         d = s.get(Decision, DENTIST)
         assert d.state == State.CHANGED
-        assert "Arbejde" in d.conflict and "work" in d.conflict
+        assert "Arbejde" in d.conflict and "Work" in d.conflict
     # You decide: share it anyway.
     with session_scope(engine) as s:
         decisions.share(s, settings, cfg, DENTIST, by="web")

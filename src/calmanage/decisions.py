@@ -89,7 +89,9 @@ def overlaps(session: Session, event: Event, eff: Effective) -> list[Overlap]:
             other_targets = {r.target_key for r in routes_for(session, other.source_key)}
             hit = bool(my_targets & other_targets)
         if hit:
-            out.append(Overlap(other.key, other.title, other.source_key, other.start, other.end))
+            src = session.get(Source, other.source_key)
+            out.append(Overlap(other.key, other.title, src.name if src else other.source_key,
+                               other.start, other.end))
     return out
 
 

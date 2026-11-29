@@ -17,17 +17,31 @@ sources:
     color: "#7444C0"
     legacy_name: Ronja
 
+  # Work shifts (the scraper plugin comes in phase 5). protect: true means
+  # these events need no decision, and other events that move onto them
+  # are not updated automatically.
+  # - key: work
+  #   name: Work
+  #   kind: ics
+  #   url_env: WORK_ICS_URL
+  #   color: "#C2571A"
+  #   protect: true
+
 targets:
   - key: family-blocked
     name: Family – blocked
     kind: caldav
     url_env: LEGACY_FAMILY_BLOCKED_URL
+    username_env: RADICALE_USERNAME
+    password_env: RADICALE_PASSWORD
     allow_writes: false        # second lock; see CALMANAGE_WRITE_MODE
 
   - key: ronja-blocked
     name: Ronja – blocked
     kind: caldav
     url_env: LEGACY_RONJA_BLOCKED_URL
+    username_env: RADICALE_USERNAME
+    password_env: RADICALE_PASSWORD
     allow_writes: false
 
 # Which source sends copies to which target
@@ -35,6 +49,13 @@ routes:
   - source: family
     target: ronja-blocked
     default_privacy: busy      # busy | title | full
+    # buffer_before: 0         # minutes
+    # buffer_after: 0
   - source: ronja
     target: family-blocked
     default_privacy: busy
+  # Work shifts to the other calendars: off for now. Remove the # to turn on.
+  # - source: work
+  #   target: family-blocked
+  # - source: work
+  #   target: ronja-blocked
