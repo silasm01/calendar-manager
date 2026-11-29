@@ -128,3 +128,19 @@ def test_one_failing_source_does_not_stop_the_others(engine, settings, cfg, serv
 def test_sync_only_reads(engine, settings, cfg, server):
     run(engine, settings, cfg, server)
     assert {r.method for r in server.requests} == {"GET"}
+
+
+def test_plain_text_reason_from_feed_is_shown(engine, settings, cfg, server):
+    import httpx
+
+    def handler(request):
+        if "family" in str(request.url):
+            return httpx.Response(503, content=b"last good scrape is 30 h old: TimeoutError",
+                                  headers={"content-type": "text/plain; charset=utf-8"})
+        return server.handler(request)
+
+    from calmanage.http import read_only_client
+    runs = sync_all(engine, settings, cfg, now=NOW,
+                    client_factory=lambda: read_only_client(transport=httpx.MockTransport(handler)))
+    family = [r for r in runs if r.source_key == "family"][0]
+    assert not family.ok and "30 h old" in family.error and "secret" not in family.error

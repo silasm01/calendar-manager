@@ -5,13 +5,14 @@ if it is shared, and how much the other calendar shows.
 
 This is a rewrite of [calendar-manager](https://github.com/silasm01/calendar-manager).
 
-## Status: phase 4 (PWA and push)
+## Status: all five phases done
 
 | Works now | Comes later |
 | --- | --- |
 | ICS sources (for example Google Calendar secret addresses) | |
 | Recurring events, moved and deleted occurrences, all-day events | |
-| Background sync every 10 minutes | Work-shift scraper plugin (phase 5) |
+| Background sync every 10 minutes | |
+| Work shifts from SameSystem (scraper container) | |
 | Web UI: inbox, event details, week view, settings | |
 | Share or skip one event or a whole series; privacy level; buffers | |
 | Changed events update their copy automatically, unless the new time overlaps a shared event or a protected source (work) | |
@@ -167,6 +168,45 @@ Skip for that one event, for 14 days; they work without a session.
 Set `CALMANAGE_VAPID_SUBJECT` to a contact for the push services, for
 example `mailto:you@example.com`. The VAPID keys are made on first use and
 kept in the database.
+
+## Work shifts (SameSystem scraper)
+
+SameSystem has no calendar export, so a separate container
+(`scraper/`, service `calmanage-scraper`) logs in with a headless browser,
+reads "Vagtplan → Hele perioden" for the current and the next period, and
+serves the shifts at `/work.ics`. The app reads that file as the source
+`work` (`protect: true`). The scraper only reads; it never writes to a
+calendar.
+
+Settings (in `.env`): `SAMESYSTEM_EMAIL`, `SAMESYSTEM_PASSWORD`,
+`SAMESYSTEM_EMPLOYEE_ID` (the number in `tr[data-user=...]` on the schedule
+page), `SAMESYSTEM_PERIODS`, `SAMESYSTEM_SHIFT_COLOURS`,
+`SCRAPER_INTERVAL_MINUTES` and `SCRAPER_TOKEN`.
+
+Safety:
+
+- A failed or partly read scrape never replaces the last good file, so
+  the app never thinks shifts were deleted.
+- If the last good scrape is older than `SCRAPER_MAX_AGE_HOURS` (24), the
+  scraper answers 503 with the reason. The app shows a sync error, and you
+  get a push after 3 failed syncs.
+- Night shifts (for example 22:00–06:00) end on the next day.
+- On a failure the scraper saves `last-error.png` in its data volume.
+
+`GET /status` on the scraper shows the last try, the last success and the
+last error. `POST /run` starts a scrape now.
+
+## Moving from the old app
+
+1. Run the new app next to the old one, in dry-run mode (the default).
+2. `calmanage sync`, then `calmanage import-legacy --old-db old.db` to copy
+   your old decisions.
+3. Check the inbox, the rules and `calmanage planned --payload`.
+4. The old app wrote copies with the event UID as the file name; the new
+   app uses its own UIDs. Before you go live, remove the old copies from
+   the blocked calendars (and the old "Arbejde" events, if you route work
+   shifts there), or you get each event twice.
+5. Stop the old app, open both write locks, and run `calmanage replan`.
 
 ## How events are stored
 

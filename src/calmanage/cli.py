@@ -16,6 +16,9 @@ from .config import get_settings, load_calendar_config
 def _setup(args):
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # httpx logs full URLs, and feed URLs are secret (they hold the access key).
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     settings = get_settings()
     cfg = load_calendar_config(Path(args.config) if args.config else settings.config)
     return settings, cfg

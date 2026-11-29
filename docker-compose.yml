@@ -14,5 +14,18 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
 
+  # Reads your work schedule from SameSystem and serves it as an iCalendar
+  # file to the app (source "work" in config.yaml). It never writes to a
+  # calendar. Remove this service if you do not use SameSystem.
+  scraper:
+    build: ./scraper
+    container_name: calmanage-scraper
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - scraper-data:/data
+    # No ports: only the app container talks to it.
+
 volumes:
   calmanage-data:
+  scraper-data:

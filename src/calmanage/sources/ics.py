@@ -23,7 +23,11 @@ class IcsSource(SourcePlugin):
         resp = client.get(url)
         if resp.status_code != 200:
             # Never put the URL in the message: feed URLs are secret.
-            raise FeedError(f"source {self.key}: HTTP {resp.status_code}")
+            reason = ""
+            ctype = resp.headers.get("content-type", "")
+            if ctype.startswith("text/plain") and len(resp.content) <= 600:
+                reason = ": " + resp.text.strip().splitlines()[0][:300] if resp.text.strip() else ""
+            raise FeedError(f"source {self.key}: HTTP {resp.status_code}{reason}")
         body = resp.content
         if b"BEGIN:VCALENDAR" not in body[:2048]:
             raise FeedError(f"source {self.key}: response is not an iCalendar file")

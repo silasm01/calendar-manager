@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "calmanage"
-version = "0.4.0"
+version = "0.5.0"
 description = "Share busy time between calendars, one decision at a time."
 readme = "README.md"
 license = { text = "MIT" }
@@ -36,5 +36,5 @@ where = ["src"]
 calmanage = ["migrations/*.mako", "static/**/*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
+testpaths = ["tests", "scraper/scraper_tests"]
+pythonpath = ["src", "scraper"]
