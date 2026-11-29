@@ -65,8 +65,10 @@ def test_old_colour_filter_still_works_and_warns_when_colours_changed():
     with pytest.raises(ParseError, match="remove SAMESYSTEM_SHIFT_COLOURS"):
         parse_cells([cell("2026-12-04", "16:00 - 21:00", "--bgcolor: rgba(80, 90, 204, 0.3)")], TZ,
                     colours=["#91F073"])
+    # A coloured cell without a time is an error (skip words are skipped first).
     with pytest.raises(ParseError):
-        parse_cells([cell("2026-12-07", "afspadsering")], TZ, colours=["#91F073"])
+        parse_cells([cell("2026-12-07", "Kursus")], TZ, colours=["#91F073"])
+    assert parse_cells([cell("2026-12-08", "Afspadsering")], TZ, colours=["#91F073"]) == []
     with pytest.raises(ParseError):
         parse_cell(RawCell("no-date", "10:00-11:00", GREEN), TZ)
 
