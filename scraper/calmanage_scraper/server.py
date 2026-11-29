@@ -92,8 +92,10 @@ Scraper = Callable[[], list[RawCell]]
 
 
 class Runner:
-    def __init__(self, store: Store, scraper: Scraper, colours: list[str], tz: ZoneInfo, title: str):
+    def __init__(self, store: Store, scraper: Scraper, colours: list[str] | None, tz: ZoneInfo, title: str,
+                 skip_words: list[str] | None = None):
         self.store, self.scraper, self.colours, self.tz, self.title = store, scraper, colours, tz, title
+        self.skip_words = skip_words
         self._lock = threading.Lock()
 
     def run_once(self, now: datetime | None = None) -> bool:
@@ -102,7 +104,7 @@ class Runner:
         self.store.status.running = True
         try:
             cells = self.scraper()
-            shifts = parse_cells(cells, self.colours, self.tz)
+            shifts = parse_cells(cells, self.tz, colours=self.colours, skip_words=self.skip_words)
             if not shifts and not cells:
                 raise RuntimeError("the schedule page had no cells for this employee")
             now = now or datetime.now(timezone.utc)
@@ -184,7 +186,8 @@ def main() -> None:
     tz = ZoneInfo(os.environ.get("CALMANAGE_TIMEZONE", "Europe/Copenhagen"))
     store = Store(Path(os.environ.get("SCRAPER_DATA_DIR", "/data")),
                   float(os.environ.get("SCRAPER_MAX_AGE_HOURS", "24")))
-    runner = Runner(store, lambda: scrape(cfg), cfg.colours, tz, os.environ.get("SCRAPER_EVENT_TITLE", "Arbejde"))
+    runner = Runner(store, lambda: scrape(cfg), cfg.colours, tz, os.environ.get("SCRAPER_EVENT_TITLE", "Arbejde"),
+                    cfg.skip_words)
     interval = float(os.environ.get("SCRAPER_INTERVAL_MINUTES", "60"))
     threading.Thread(target=runner.loop, args=(interval,), daemon=True).start()
     port = int(os.environ.get("SCRAPER_PORT", "8080"))

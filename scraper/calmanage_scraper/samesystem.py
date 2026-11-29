@@ -4,10 +4,10 @@ This only reads. It logs in, opens "Vagtplan → Hele perioden", reads the
 current period and the next ones, and returns the raw cells. It never
 writes to any calendar.
 
-The selectors come from the old workscrape.py. Fixes:
-- no fixed date: the next period is the first day of each next month,
-- the employee ID and the shift colours are settings,
-- the browser waits for each page before it reads.
+It uses the new schedule page (2026, /schedule/v2/...): each day of your
+row is a div with data-user-id and data-date, and the "next" button opens
+the next period. Shifts are cells with a time range ("16:00 - 20:00");
+cells such as "Fridag" are skipped.
 """
 
 from __future__ import annotations
@@ -15,10 +15,10 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
-from .shifts import RawCell
+from .shifts import DEFAULT_SKIP_WORDS, RawCell
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +30,8 @@ class SameSystemConfig:
     employee_id: str
     login_url: str = "https://in.samesystem.com/login"
     periods: int = 2                       # current period + next ones
-    colours: list[str] = field(default_factory=lambda: ["#91F073", "#55AB43"])
+    colours: list[str] = field(default_factory=list)          # empty: do not filter by colour
+    skip_words: list[str] = field(default_factory=lambda: list(DEFAULT_SKIP_WORDS))
     headless: bool = True
     timeout_ms: int = 30_000
     debug_dir: Path | None = None          # screenshot on failure
@@ -51,7 +52,9 @@ class SameSystemConfig:
             employee_id=os.environ["SAMESYSTEM_EMPLOYEE_ID"].strip().strip("'\"").strip(),
             login_url=os.environ.get("SAMESYSTEM_LOGIN_URL", "https://in.samesystem.com/login"),
             periods=max(1, min(6, int(os.environ.get("SAMESYSTEM_PERIODS", "2")))),
-            colours=colours or ["#91F073", "#55AB43"],
+            colours=colours,
+            skip_words=[w.strip() for w in os.environ["SAMESYSTEM_SKIP_WORDS"].split(",") if w.strip()]
+            if os.environ.get("SAMESYSTEM_SKIP_WORDS") else list(DEFAULT_SKIP_WORDS),
             headless=os.environ.get("SCRAPER_HEADLESS", "true").lower() not in ("0", "false", "no"),
             debug_dir=Path(debug) if debug else None,
         )
@@ -66,39 +69,53 @@ class RowNotFound(RuntimeError):
     pass
 
 
-def _read_period(page, employee_id: str, timeout_ms: int = 30_000) -> list[RawCell]:
-    selector = f"tr[data-user='{employee_id}'].cal-row"
+CELL_JS = """els => els.map(e => ({
+  date: e.getAttribute('data-date'),
+  text: (e.innerText || '').trim(),
+  style: (e.firstElementChild && e.firstElementChild.getAttribute('style')) || e.getAttribute('style') || ''
+}))"""
+
+
+def _cell_selector(employee_id: str, day: str | None = None) -> str:
+    sel = f"[data-user-id='{employee_id}'][data-date]"
+    return sel.replace("[data-date]", f"[data-date='{day}']") if day else sel
+
+
+def _read_period(page, employee_id: str, timeout_ms: int = 30_000, first_day: str | None = None) -> list[RawCell]:
+    """Read the day cells of your row. With first_day, wait until that day is shown."""
     try:
-        row = page.wait_for_selector(selector, state="attached", timeout=timeout_ms)
+        page.wait_for_selector(_cell_selector(employee_id, first_day), state="attached", timeout=timeout_ms)
     except Exception as exc:  # noqa: BLE001
         # Say what the page has, so a wrong ID or a changed page is easy to see.
         # Only IDs and counts: no names or shift details.
         try:
-            ids = page.eval_on_selector_all("tr[data-user]", "els => els.map(e => e.getAttribute('data-user'))")
-            cal_rows = page.eval_on_selector_all("tr.cal-row", "els => els.length")
+            ids = page.eval_on_selector_all("[data-user-id]", "els => els.map(e => e.getAttribute('data-user-id'))")
+            days = page.eval_on_selector_all("[data-date]", "els => els.length")
             path = page.evaluate("location.pathname")
         except Exception:  # noqa: BLE001
-            ids, cal_rows, path = [], "?", "?"
+            ids, days, path = [], "?", "?"
         shown = ", ".join(sorted({str(i) for i in ids if i})[:15]) or "none"
+        what = f"day {first_day}" if first_day else "any day"
         raise RowNotFound(
-            f"no row for employee {employee_id!r} on {path}: {cal_rows} schedule rows, "
+            f"no cell for employee {employee_id!r} ({what}) on {path}: {days} day cells, "
             f"employee IDs on the page: {shown}"
         ) from exc
-    cells = []
-    for div in row.query_selector_all("div"):
-        cells.append(RawCell(element_id=div.get_attribute("id") or "",
-                             text=div.inner_text() or "",
-                             style=div.get_attribute("style") or ""))
-    return cells
+    page.wait_for_timeout(1500)  # let the rest of the grid draw
+    rows = page.eval_on_selector_all(_cell_selector(employee_id), CELL_JS)
+    by_date = {}
+    for r in rows:
+        if r.get("date"):
+            by_date[r["date"]] = RawCell(element_id=f"cell;{r['date']}", text=r.get("text") or "",
+                                         style=r.get("style") or "")
+    return [by_date[d] for d in sorted(by_date)]
 
 
 def scrape(cfg: SameSystemConfig, today: date | None = None) -> list[RawCell]:
     from playwright.sync_api import sync_playwright
 
-    today = today or date.today()
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=cfg.headless, args=["--no-sandbox", "--disable-dev-shm-usage"])
-        page = browser.new_page()
+        page = browser.new_page(viewport={"width": 1600, "height": 1000})
         page.set_default_timeout(cfg.timeout_ms)
         try:
             page.goto(cfg.login_url)
@@ -112,16 +129,19 @@ def scrape(cfg: SameSystemConfig, today: date | None = None) -> list[RawCell]:
             page.wait_for_load_state("networkidle")
 
             cells = _read_period(page, cfg.employee_id, cfg.timeout_ms)
-            log.info("period 1: %d cells", len(cells))
+            if not cells:
+                raise RowNotFound("the schedule has no day cells for this employee")
+            log.info("period 1: %d days (%s to %s)", len(cells), cells[0].element_id[5:], cells[-1].element_id[5:])
+            seen = {c.element_id for c in cells}
             for k in range(1, cfg.periods):
-                target = first_of_month_after(today, k)
-                page.click("id=page.calendar.header.navigation")
-                page.click("data-test-id=component.calendar.nextMonth")
-                page.click(f"data-test-id=component.calendar.day-{target.isoformat()}")
-                page.wait_for_load_state("networkidle")
-                more = _read_period(page, cfg.employee_id, cfg.timeout_ms)
-                log.info("period %d (from %s): %d cells", k + 1, target, len(more))
-                cells += more
+                last = date.fromisoformat(cells[-1].element_id.split(";")[-1])
+                next_day = (last + timedelta(days=1)).isoformat()
+                page.click("[data-test-id='page.calendar.header.navigation.next']")
+                more = _read_period(page, cfg.employee_id, cfg.timeout_ms, first_day=next_day)
+                new = [c for c in more if c.element_id not in seen]
+                log.info("period %d: %d new days (from %s)", k + 1, len(new), next_day)
+                seen.update(c.element_id for c in new)
+                cells += new
             return cells
         except Exception:
             if cfg.debug_dir:

@@ -179,9 +179,19 @@ serves the shifts at `/work.ics`. The app reads that file as the source
 calendar.
 
 Settings (in `.env`): `SAMESYSTEM_EMAIL`, `SAMESYSTEM_PASSWORD`,
-`SAMESYSTEM_EMPLOYEE_ID` (the number in `tr[data-user=...]` on the schedule
-page), `SAMESYSTEM_PERIODS`, `SAMESYSTEM_SHIFT_COLOURS`,
+`SAMESYSTEM_EMPLOYEE_ID` (your number in `data-user-id="..."` on the
+schedule page), `SAMESYSTEM_PERIODS`, `SAMESYSTEM_SKIP_WORDS`,
 `SCRAPER_INTERVAL_MINUTES` and `SCRAPER_TOKEN`.
+
+The scraper uses the new SameSystem schedule page (`/schedule/v2/...`).
+A day cell is a shift when it has a time range such as `16:00 - 20:00` and
+none of the skip words (`Fridag`, `Ferie`, ...). If no shift is found but
+some cells have text that the scraper does not know, the scrape fails, so
+a changed page never empties your work calendar.
+
+To test by hand: `docker compose exec scraper python -m calmanage_scraper.once`
+prints the shifts it found. `python -m calmanage_scraper.inspect_page`
+prints how the page marks your row, if the page changes again.
 
 Safety:
 

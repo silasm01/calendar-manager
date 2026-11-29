@@ -19,41 +19,58 @@ OTHER = "background-color: #DDDDDD"
 
 
 def cell(day, text, style=GREEN):
-    return RawCell(element_id=f"shift;755438;{day}", text=text, style=style)
+    return RawCell(element_id=f"cell;{day}", text=text, style=style)
 
 
 def test_parse_normal_shift_in_local_time():
-    s = parse_cell(cell("2026-12-04", "16:00 - 21:00\nKasse"), TZ)
+    (s,) = parse_cell(cell("2026-12-04", "16:00 - 21:00\nKasse"), TZ)
     assert s.start == datetime(2026, 12, 4, 15, 0, tzinfo=timezone.utc)
     assert s.end == datetime(2026, 12, 4, 20, 0, tzinfo=timezone.utc)
     assert s.note == "Kasse"
 
 
 def test_parse_summer_time():
-    s = parse_cell(cell("2026-06-04", "08:00-12:30"), TZ)
+    (s,) = parse_cell(cell("2026-06-04", "08:00-12:30"), TZ)
     assert s.start.hour == 6 and s.end == datetime(2026, 6, 4, 10, 30, tzinfo=timezone.utc)
 
 
 def test_night_shift_ends_next_day():
-    s = parse_cell(cell("2026-12-04", "22:00 - 06:00"), TZ)
+    (s,) = parse_cell(cell("2026-12-04", "22:00 - 06:00"), TZ)
     assert s.end - s.start == timedelta(hours=8)
     assert s.end.astimezone(TZ).date() == date(2026, 12, 5)
 
 
-def test_only_real_shift_colours_count_and_bad_cells_fail_all():
-    cells = [cell("2026-12-04", "16:00 - 21:00"), cell("2026-12-05", "Fri", OTHER),
-             cell("2026-12-06", ""), cell("2026-12-04", "16:00 - 21:00")]  # duplicate
-    shifts = parse_cells(cells, ["#91f073", "#55AB43"], TZ)
+def test_new_page_cells_shifts_and_days_off():
+    cells = [cell("2026-12-04", "16:00 - 21:00\nKasse", ""), cell("2026-12-05", "Fridag", ""),
+             cell("2026-12-06", "", ""), cell("2026-12-07", "Ferie", ""),
+             cell("2026-12-08", "Afspadsering\n08:00 - 16:00", ""),
+             cell("2026-12-09", "07:00 - 11:00\n17:00 - 21:00", ""),       # two shifts on one day
+             cell("2026-12-04", "16:00 - 21:00\nKasse", "")]              # duplicate
+    shifts = parse_cells(cells, TZ)
+    assert [(s.start.astimezone(TZ).strftime("%d %H:%M"), s.end.astimezone(TZ).strftime("%H:%M")) for s in shifts] == [
+        ("04 16:00", "21:00"), ("09 07:00", "11:00"), ("09 17:00", "21:00")]
+
+
+def test_skip_words_can_be_changed():
+    shifts = parse_cells([cell("2026-12-08", "Afspadsering 08:00 - 16:00", "")], TZ, skip_words=["Fridag"])
     assert len(shifts) == 1
+
+
+def test_old_colour_filter_still_works_and_warns_when_colours_changed():
+    cells = [cell("2026-12-04", "16:00 - 21:00"), cell("2026-12-05", "Fri", OTHER), cell("2026-12-06", "")]
+    assert len(parse_cells(cells, TZ, colours=["#91f073", "#55AB43"])) == 1
+    with pytest.raises(ParseError, match="remove SAMESYSTEM_SHIFT_COLOURS"):
+        parse_cells([cell("2026-12-04", "16:00 - 21:00", "--bgcolor: rgba(80, 90, 204, 0.3)")], TZ,
+                    colours=["#91F073"])
     with pytest.raises(ParseError):
-        parse_cells([cell("2026-12-07", "afspadsering")], ["#91F073"], TZ)
+        parse_cells([cell("2026-12-07", "afspadsering")], TZ, colours=["#91F073"])
     with pytest.raises(ParseError):
         parse_cell(RawCell("no-date", "10:00-11:00", GREEN), TZ)
 
 
 def test_ics_is_valid_and_uids_are_stable():
     shifts = parse_cells([cell("2026-12-04", "16:00 - 21:00\nKasse, bag"),
-                          cell("2026-11-30", "16:00 - 20:00")], ["#91F073"], TZ)
+                          cell("2026-11-30", "16:00 - 20:00")], TZ)
     a = to_ics(shifts, scraped_at=datetime(2026, 11, 29, tzinfo=timezone.utc))
     b = to_ics(shifts, scraped_at=datetime(2026, 11, 30, tzinfo=timezone.utc))
     cal = icalendar.Calendar.from_ical(a)
@@ -74,7 +91,7 @@ def test_first_of_month_after():
 
 def make(tmp_path, scraper, max_age=24):
     store = Store(tmp_path, max_age)
-    return store, Runner(store, scraper, ["#91F073"], TZ, "Arbejde")
+    return store, Runner(store, scraper, None, TZ, "Arbejde")
 
 
 def test_failed_scrape_keeps_last_good_file(tmp_path):
@@ -170,6 +187,9 @@ def test_config_strips_quotes(monkeypatch):
     monkeypatch.setenv("SAMESYSTEM_SHIFT_COLOURS", '"#91F073,#55AB43"')
     cfg = SameSystemConfig.from_env()
     assert cfg.employee_id == "755438" and cfg.colours == ["#91F073", "#55AB43"]
+    monkeypatch.delenv("SAMESYSTEM_SHIFT_COLOURS")
+    cfg = SameSystemConfig.from_env()
+    assert cfg.colours == [] and "Fridag" in cfg.skip_words
 
 
 def test_row_not_found_lists_ids_on_the_page():
@@ -180,10 +200,36 @@ def test_row_not_found_lists_ids_on_the_page():
             raise TimeoutError("Timeout 30000ms exceeded")
 
         def eval_on_selector_all(self, sel, js):
-            return ["111", "222"] if "data-user" in sel else 2
+            return ["111", "222"] if "data-user-id" in sel else 56
 
         def evaluate(self, js):
-            return "/schedule"
+            return "/schedule/v2"
 
-    with pytest.raises(RowNotFound, match=r"no row for employee '755438' on /schedule: 2 schedule rows, employee IDs on the page: 111, 222"):
+    with pytest.raises(RowNotFound, match=r"no cell for employee '755438' \(any day\) on /schedule/v2: 56 day cells, "
+                                          r"employee IDs on the page: 111, 222"):
         _read_period(Page(), "755438", 10)
+
+
+def test_read_period_on_new_page_structure():
+    from calmanage_scraper.samesystem import _read_period
+
+    class Page:
+        waited = []
+
+        def wait_for_selector(self, sel, **k):
+            self.waited.append(sel)
+
+        def wait_for_timeout(self, ms):
+            pass
+
+        def eval_on_selector_all(self, sel, js):
+            assert sel == "[data-user-id='755438'][data-date]"
+            return [{"date": "2026-11-10", "text": "Fridag", "style": "--bgcolor: rgba(80, 90, 204, 0.3)"},
+                    {"date": "2026-11-09", "text": "16:00 - 20:00", "style": ""},
+                    {"date": "2026-11-09", "text": "16:00 - 20:00", "style": ""}]
+
+    page = Page()
+    cells = _read_period(page, "755438", 10, first_day="2026-12-07")
+    assert page.waited == ["[data-user-id='755438'][data-date='2026-12-07']"]
+    assert [c.element_id for c in cells] == ["cell;2026-11-09", "cell;2026-11-10"]
+    assert len(parse_cells(cells, TZ)) == 1

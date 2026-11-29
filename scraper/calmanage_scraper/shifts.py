@@ -17,11 +17,11 @@ _DATE = re.compile(r"(\d{4}-\d{2}-\d{2})\s*$")
 
 @dataclass(frozen=True)
 class RawCell:
-    """One calendar cell as the browser sees it."""
+    """One day cell of your row, as the browser sees it."""
 
-    element_id: str      # for example "shift;12345;2026-12-04"
-    text: str            # for example "16:00 - 20:00\nKasse"
-    style: str           # inline style, has the cell colour
+    element_id: str      # ends with the date, for example "cell;2026-12-04"
+    text: str            # for example "16:00 - 20:00\nKasse" or "Fridag"
+    style: str = ""      # inline style of the cell (has the colour)
 
 
 @dataclass(frozen=True)
@@ -35,39 +35,89 @@ class ParseError(ValueError):
     pass
 
 
-def is_real_shift(cell: RawCell, colours: list[str]) -> bool:
-    if not cell.text.strip():
-        return False
-    style = cell.style.lower().replace(" ", "")
-    return any(c.lower() in style for c in colours)
+DEFAULT_SKIP_WORDS = ["Fridag", "Ferie", "Syg", "Sygdom", "Afspadsering", "Fravær", "Fri"]
 
 
-def parse_cell(cell: RawCell, tz: ZoneInfo) -> Shift:
-    m_date = _DATE.search(cell.element_id.split(";")[-1])
-    if not m_date:
+def _date_of(cell: RawCell) -> date:
+    m = _DATE.search(cell.element_id.split(";")[-1])
+    if not m:
         raise ParseError(f"no date in id {cell.element_id!r}")
-    m_time = _TIME.search(cell.text)
-    if not m_time:
+    return date.fromisoformat(m.group(1))
+
+
+def _skipped(text: str, skip_words: list[str]) -> bool:
+    words = set(re.findall(r"[\wæøåÆØÅ]+", text.casefold()))
+    return any(w.casefold() in words for w in skip_words)
+
+
+def parse_cell(cell: RawCell, tz: ZoneInfo) -> list[Shift]:
+    """All time ranges in one day cell (a day can have two shifts)."""
+    day = _date_of(cell)
+    ranges = list(_TIME.finditer(cell.text))
+    if not ranges:
         raise ParseError(f"no time in cell text {cell.text!r}")
-    day = date.fromisoformat(m_date.group(1))
-    h1, m1, h2, m2 = (int(x) for x in m_time.groups())
-    if not (h1 < 24 and h2 <= 24 and m1 < 60 and m2 < 60):
-        raise ParseError(f"bad time in {cell.text!r}")
-    start = datetime.combine(day, time(h1, m1), tzinfo=tz)
-    end_day = day
-    if h2 == 24:
-        h2, end_day = 0, day + timedelta(days=1)
-    end = datetime.combine(end_day, time(h2, m2), tzinfo=tz)
-    if end <= start:
-        end += timedelta(days=1)  # night shift: ends the next day
-    lines = [ln.strip() for ln in cell.text.splitlines()[1:] if ln.strip()]
-    return Shift(start.astimezone(timezone.utc), end.astimezone(timezone.utc), " · ".join(lines)[:200])
+    out = []
+    for m in ranges:
+        h1, m1, h2, m2 = (int(x) for x in m.groups())
+        if not (h1 < 24 and h2 <= 24 and m1 < 60 and m2 < 60):
+            raise ParseError(f"bad time in {cell.text!r}")
+        start = datetime.combine(day, time(h1, m1), tzinfo=tz)
+        end_day = day
+        if h2 == 24:
+            h2, end_day = 0, day + timedelta(days=1)
+        end = datetime.combine(end_day, time(h2, m2), tzinfo=tz)
+        if end <= start:
+            end += timedelta(days=1)  # night shift: ends the next day
+        rest = _TIME.sub("", cell.text)
+        lines = [ln.strip() for ln in rest.splitlines() if ln.strip()]
+        out.append(Shift(start.astimezone(timezone.utc), end.astimezone(timezone.utc), " · ".join(lines)[:200]))
+    return out
 
 
-def parse_cells(cells: list[RawCell], colours: list[str], tz: ZoneInfo) -> list[Shift]:
-    """Every real shift, sorted, without duplicates. One bad cell fails all:
-    a half-read schedule would make the app think shifts were deleted."""
-    shifts = {parse_cell(c, tz) for c in cells if is_real_shift(c, colours)}
+def _has_colour(cell: RawCell, colours: list[str]) -> bool:
+    style = cell.style.lower().replace(" ", "")
+    return any(c.lower().replace(" ", "") in style for c in colours)
+
+
+def parse_cells(cells: list[RawCell], tz: ZoneInfo, *, colours: list[str] | None = None,
+                skip_words: list[str] | None = None) -> list[Shift]:
+    """Every shift, sorted, without duplicates.
+
+    A cell is a shift when it has a time range ("16:00 - 20:00") and none of
+    the skip words ("Fridag", "Ferie", ...). With colours set, only cells
+    with one of those colours count, and a coloured cell without a time is
+    an error. One bad cell fails all: a half-read schedule would make the
+    app think shifts were deleted.
+    """
+    skip = DEFAULT_SKIP_WORDS if skip_words is None else skip_words
+    shifts: set[Shift] = set()
+    timed = 0
+    unknown: list[str] = []
+    for c in cells:
+        if not c.text.strip():
+            continue
+        has_time = bool(_TIME.search(c.text))
+        timed += has_time
+        if colours:
+            if not _has_colour(c, colours):
+                continue
+            shifts.update(parse_cell(c, tz))
+        elif _skipped(c.text, skip):
+            continue
+        elif has_time:
+            shifts.update(parse_cell(c, tz))
+        else:
+            unknown.append(c.text.splitlines()[0][:30])
+    if not shifts and unknown:
+        # Maybe SameSystem changed the time format. Do not report "no shifts":
+        # the app would delete all your shifts.
+        raise ParseError(f"no shifts found, and {len(unknown)} cells have unknown text, "
+                         f"for example {unknown[0]!r}")
+    if colours and timed and not shifts:
+        raise ParseError(
+            f"{timed} cells have times, but none has the colours {colours}. "
+            "SameSystem changed its colours: remove SAMESYSTEM_SHIFT_COLOURS from .env"
+        )
     return sorted(shifts, key=lambda s: (s.start, s.end))
 
 
