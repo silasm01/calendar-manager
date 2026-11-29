@@ -1,0 +1,157 @@
+"""Command line: calmanage <command>."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from datetime import timezone
+from pathlib import Path
+
+from sqlmodel import col, select
+
+from .config import get_settings, load_calendar_config
+
+
+def _setup(args):
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    settings = get_settings()
+    cfg = load_calendar_config(Path(args.config) if args.config else settings.config)
+    return settings, cfg
+
+
+def _engine(settings, cfg):
+    from .db import init_db, make_engine, seed_from_config, session_scope
+    engine = make_engine(settings.database_url)
+    init_db(engine)
+    with session_scope(engine) as s:
+        seed_from_config(s, cfg)
+    return engine
+
+
+def cmd_check(args) -> int:
+    settings, cfg = _setup(args)
+    print(f"config: {len(cfg.sources)} sources, {len(cfg.targets)} targets, {len(cfg.routes)} routes")
+    print(f"write mode: {settings.write_mode.value}")
+    ok = True
+    for s in cfg.sources:
+        try:
+            s.resolved_url()
+            print(f"  source {s.key}: url ok")
+        except LookupError as exc:
+            ok = False
+            print(f"  source {s.key}: {exc}")
+    for t in cfg.targets:
+        lock = "writes allowed" if t.allow_writes else "writes locked"
+        print(f"  target {t.key}: {lock}")
+    return 0 if ok else 1
+
+
+def cmd_sync(args) -> int:
+    from .sync import sync_all
+    settings, cfg = _setup(args)
+    engine = _engine(settings, cfg)
+    runs = sync_all(engine, settings, cfg, only=args.source)
+    if runs is None:
+        print("another sync is running")
+        return 1
+    failed = 0
+    for r in runs:
+        if r.ok:
+            print(f"{r.source_key}: ok  seen={r.seen} new={r.new} changed={r.changed} removed={r.removed}")
+        else:
+            failed += 1
+            print(f"{r.source_key}: FAILED  {r.error}")
+    return 1 if failed else 0
+
+
+def cmd_events(args) -> int:
+    from sqlmodel import Session
+
+    from .models import Decision, Event, State
+    settings, cfg = _setup(args)
+    engine = _engine(settings, cfg)
+    tz = settings.tz
+    with Session(engine) as s:
+        q = (select(Event, Decision).join(Decision, Decision.event_key == Event.key, isouter=True)
+             .where(col(Event.removed_at).is_(None)).order_by(col(Event.start)))
+        if args.state:
+            q = q.where(Decision.state == State(args.state))
+        if args.source:
+            q = q.where(Event.source_key == args.source)
+        rows = s.exec(q.limit(args.limit)).all()
+    for ev, d in rows:
+        if ev.all_day:
+            when = f"{ev.start_date} (all day)"
+        else:
+            st = ev.start.replace(tzinfo=timezone.utc).astimezone(tz)
+            en = ev.end.replace(tzinfo=timezone.utc).astimezone(tz)
+            when = f"{st:%a %d %b %H:%M}-{en:%H:%M}"
+        rep = " (repeats)" if ev.is_recurring else ""
+        state = d.state.value if d else "new"
+        print(f"{state:8} {ev.source_key:10} {when:28} {ev.title}{rep}")
+    print(f"{len(rows)} events")
+    return 0
+
+
+def cmd_import_legacy(args) -> int:
+    from .db import session_scope
+    from .http import read_only_client
+    from .legacy import import_legacy
+    settings, cfg = _setup(args)
+    engine = _engine(settings, cfg)
+    with read_only_client(settings.http_timeout_seconds) as client, session_scope(engine) as s:
+        rep = import_legacy(s, cfg, settings, client, Path(args.old_db) if args.old_db else None)
+    print(f"blocked calendars read: {rep.blocked_uids}")
+    print(f"shared={rep.shared} changed={rep.changed} skipped={rep.skipped} "
+          f"buffers={rep.buffers} privacy={rep.privacy}")
+    for e in rep.errors:
+        print(f"error: {e}")
+    print("Nothing was written to any calendar.")
+    return 1 if rep.errors else 0
+
+
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    from .app import create_app
+    settings, cfg = _setup(args)
+    app = create_app(settings, cfg)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="calmanage")
+    p.add_argument("--config", help="path to config.yaml (default: $CALMANAGE_CONFIG)")
+    p.add_argument("-v", "--verbose", action="store_true")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("check", help="check config and environment").set_defaults(fn=cmd_check)
+
+    sp = sub.add_parser("sync", help="sync sources now")
+    sp.add_argument("--source")
+    sp.set_defaults(fn=cmd_sync)
+
+    sp = sub.add_parser("events", help="list stored events")
+    sp.add_argument("--state", choices=["new", "shared", "skipped", "changed", "removed"])
+    sp.add_argument("--source")
+    sp.add_argument("--limit", type=int, default=200)
+    sp.set_defaults(fn=cmd_events)
+
+    sp = sub.add_parser("import-legacy", help="read decisions from the old app (read-only)")
+    sp.add_argument("--old-db", help="path to the old calmanage.db (opened read-only)")
+    sp.set_defaults(fn=cmd_import_legacy)
+
+    sp = sub.add_parser("serve", help="run the API and the background sync")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8000)
+    sp.set_defaults(fn=cmd_serve)
+
+    args = p.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,7 +1,0 @@
-caldav
-playwright
-icalendar
-pytz
-python-dotenv
-flask
-requests

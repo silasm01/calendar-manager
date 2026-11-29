@@ -1,0 +1,85 @@
+"""Engine, sessions, and seeding the database from config.yaml."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from typing import Iterator
+
+from sqlalchemy import event as sa_event
+from sqlmodel import Session, SQLModel, create_engine, select
+
+from . import models  # noqa: F401  (register tables)
+from .config import CalendarConfig
+from .models import Route, Source, Target, User
+
+
+def make_engine(url: str):
+    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    engine = create_engine(url, connect_args=connect_args)
+    if url.startswith("sqlite"):
+        @sa_event.listens_for(engine, "connect")
+        def _pragmas(dbapi_conn, _):  # pragma: no cover - trivial
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA foreign_keys=ON")
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.close()
+    return engine
+
+
+def init_db(engine) -> None:
+    # Phase 1 creates tables directly. Alembic migrations come with phase 2.
+    SQLModel.metadata.create_all(engine)
+
+
+@contextmanager
+def session_scope(engine) -> Iterator[Session]:
+    with Session(engine) as session:
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+
+
+def seed_from_config(session: Session, cfg: CalendarConfig) -> None:
+    """Make the source/target/route tables match config.yaml.
+
+    Sources and targets that left the config are disabled, not deleted,
+    so their events and decisions stay.
+    """
+    if session.exec(select(User)).first() is None:
+        session.add(User(name="owner"))
+
+    seen_sources = set()
+    for s in cfg.sources:
+        row = session.get(Source, s.key) or Source(key=s.key, name=s.name, kind=s.kind, color=s.color)
+        row.name, row.kind, row.color = s.name, s.kind, s.color
+        row.enabled, row.legacy_name = s.enabled, s.legacy_name
+        session.add(row)
+        seen_sources.add(s.key)
+    for row in session.exec(select(Source)).all():
+        if row.key not in seen_sources:
+            row.enabled = False
+            session.add(row)
+
+    for t in cfg.targets:
+        row = session.get(Target, t.key) or Target(key=t.key, name=t.name, kind=t.kind)
+        row.name, row.kind, row.allow_writes = t.name, t.kind, t.allow_writes
+        session.add(row)
+
+    session.flush()
+    existing = {(r.source_key, r.target_key): r for r in session.exec(select(Route)).all()}
+    wanted = set()
+    for r in cfg.routes:
+        k = (r.source, r.target)
+        wanted.add(k)
+        row = existing.get(k) or Route(source_key=r.source, target_key=r.target)
+        row.enabled = r.enabled
+        row.default_privacy = r.default_privacy
+        row.buffer_before, row.buffer_after = r.buffer_before, r.buffer_after
+        session.add(row)
+    for k, row in existing.items():
+        if k not in wanted:
+            row.enabled = False
+            session.add(row)
