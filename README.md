@@ -5,18 +5,19 @@ if it is shared, and how much the other calendar shows.
 
 This is a rewrite of [calendar-manager](https://github.com/silasm01/calendar-manager).
 
-## Status: phase 3 (rules)
+## Status: phase 4 (PWA and push)
 
 | Works now | Comes later |
 | --- | --- |
 | ICS sources (for example Google Calendar secret addresses) | |
-| Recurring events, moved and deleted occurrences, all-day events | PWA install and Web Push (phase 4) |
+| Recurring events, moved and deleted occurrences, all-day events | |
 | Background sync every 10 minutes | Work-shift scraper plugin (phase 5) |
 | Web UI: inbox, event details, week view, settings | |
 | Share or skip one event or a whole series; privacy level; buffers | |
 | Changed events update their copy automatically, unless the new time overlaps a shared event or a protected source (work) | |
 | Deleted events get their copy deleted | |
 | Login (one user), API token, read-only import from the old app | |
+| Installable app (PWA) with offline start; Web Push with Share/Skip buttons, summaries and quiet hours | |
 | Rules: share, skip or "ask me" by calendar, title words, all-day, repeats, free/busy, weekday, time of day and length; first match wins; preview, log and undo | |
 
 ## Write safety
@@ -124,6 +125,11 @@ Its events stop automatic updates of other events that move onto them.
 | POST | `/api/rules/preview` | Events that conditions match now |
 | GET | `/api/rule-log` | Rule decisions |
 | POST | `/api/rule-log/{id}/undo` | Undo a rule decision |
+| GET | `/api/push` | VAPID public key, push settings, devices |
+| POST | `/api/push/subscribe`, `/api/push/unsubscribe` | Add or remove this device |
+| PUT | `/api/push/prefs` | `enabled`, `quiet_start`, `quiet_end`, `summary_over` |
+| POST | `/api/push/test` | Send a test push |
+| POST | `/api/push/action` | Notification button (signed token, no session) |
 | GET | `/api/sync-runs` | Last sync runs, with errors |
 | GET | `/api/planned-writes` | Writes the dry-run mode did not send |
 
@@ -134,6 +140,33 @@ first rule that matches decides (share, skip, or "ask me", which keeps the
 event in the inbox). Rules never change an event you decided yourself, and
 an event is tested only once. Each rule decision is in the log on the Rules
 page, with Undo. Rules are stored in the database and edited in the app.
+
+## Push notifications
+
+Open **Settings → Notifications** on your phone and press "Turn on for
+this device". Push needs HTTPS (or `localhost`), so use the address of
+your reverse proxy. On Android you can install the app from the browser
+menu ("Add to Home screen"); on iPhone you must install it first.
+
+After each sync you get:
+
+- one push per new event (or series) that no rule decided, with
+  **Share** and **Skip** buttons,
+- one push when a changed event could not update because of an overlap,
+- one push when a calendar fails to sync 3 times in a row.
+
+If more than 3 items (you can change this) arrive at once, you get one
+summary. During quiet hours (default 22:00–07:00) items wait, and you get
+one summary when quiet hours end. Each item is told only once, and turning
+push on does not send old events.
+
+A button press makes the same decision as the inbox, so dry-run mode
+still applies. The buttons use a signed token that allows only Share or
+Skip for that one event, for 14 days; they work without a session.
+
+Set `CALMANAGE_VAPID_SUBJECT` to a contact for the push services, for
+example `mailto:you@example.com`. The VAPID keys are made on first use and
+kept in the database.
 
 ## How events are stored
 

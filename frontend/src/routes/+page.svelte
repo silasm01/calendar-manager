@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
+  import { goto } from '$app/navigation';
   import { api, ek, type EventItem } from '$lib/api';
   import { ago, dayKey, dayLabel, when } from '$lib/format';
   import EventSheet from '$lib/EventSheet.svelte';
@@ -24,7 +26,15 @@
       loading = false;
     }
   }
-  onMount(load);
+  onMount(async () => {
+    await load();
+    // A tap on a push notification opens /?event=<key>
+    const key = page.url.searchParams.get('event');
+    if (key) {
+      open = key;
+      await goto('/', { replaceState: true, keepFocus: true, noScroll: true });
+    }
+  });
 
   const visible = $derived(filter ? events.filter((e) => e.source === filter) : events);
   const changed = $derived(visible.filter((e) => e.state === 'changed'));

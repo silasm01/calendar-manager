@@ -498,7 +498,12 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
             return JSONResponse({"detail": "web UI not built (cd frontend && npm run build)"}, status_code=404)
         candidate = (static_dir / path).resolve()
         if path and candidate.is_file() and static_dir.resolve() in candidate.parents:
-            headers = {"Cache-Control": "public, max-age=31536000, immutable"} if "/immutable/" in path else {}
+            if "/immutable/" in path:
+                headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+            elif path in ("service-worker.js", "manifest.webmanifest"):
+                headers = {"Cache-Control": "no-cache"}
+            else:
+                headers = {}
             return FileResponse(candidate, headers=headers)
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
