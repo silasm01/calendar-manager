@@ -98,26 +98,27 @@ def parse_cells(cells: list[RawCell], tz: ZoneInfo, *, colours: list[str] | None
             continue
         has_time = bool(_TIME.search(c.text))
         timed += has_time
-        if colours:
-            if not _has_colour(c, colours):
-                continue
-            shifts.update(parse_cell(c, tz))
-        elif _skipped(c.text, skip):
+        if _skipped(c.text, skip):
             continue
+        if colours and not _has_colour(c, colours):
+            unknown.append(c.text.splitlines()[0][:30])
+            continue
+        if colours:
+            shifts.update(parse_cell(c, tz))
         elif has_time:
             shifts.update(parse_cell(c, tz))
         else:
             unknown.append(c.text.splitlines()[0][:30])
-    if not shifts and unknown:
-        # Maybe SameSystem changed the time format. Do not report "no shifts":
-        # the app would delete all your shifts.
-        raise ParseError(f"no shifts found, and {len(unknown)} cells have unknown text, "
-                         f"for example {unknown[0]!r}")
     if colours and timed and not shifts:
         raise ParseError(
             f"{timed} cells have times, but none has the colours {colours}. "
             "SameSystem changed its colours: remove SAMESYSTEM_SHIFT_COLOURS from .env"
         )
+    if not shifts and unknown:
+        # Maybe SameSystem changed the time format or the colours. Do not
+        # report "no shifts": the app would delete all your shifts.
+        raise ParseError(f"no shifts found, and {len(unknown)} cells have text that is not a shift or a "
+                         f"skip word, for example {unknown[0]!r}. Run: python -m calmanage_scraper.once --cells")
     return sorted(shifts, key=lambda s: (s.start, s.end))
 
 

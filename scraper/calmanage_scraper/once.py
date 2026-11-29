@@ -1,12 +1,15 @@
 """Scrape one time now and print the result.
 
-    docker compose exec scraper python -m calmanage_scraper.once
+    docker compose exec scraper python -m calmanage_scraper.once [--cells]
+
+--cells also prints the text of each of your day cells (your own row only).
 
 It saves a good result for the app, the same as the timer does.
 """
 
 import logging
 import os
+import sys
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,11 +23,24 @@ def main() -> int:
     tz = ZoneInfo(os.environ.get("CALMANAGE_TIMEZONE", "Europe/Copenhagen"))
     store = Store(Path(os.environ.get("SCRAPER_DATA_DIR", "/data")),
                   float(os.environ.get("SCRAPER_MAX_AGE_HOURS", "24")))
-    runner = Runner(store, lambda: scrape(cfg), cfg.colours, tz, os.environ.get("SCRAPER_EVENT_TITLE", "Arbejde"),
+    seen: list = []
+
+    def scrape_and_keep():
+        cells = scrape(cfg)
+        seen.extend(cells)
+        return cells
+
+    runner = Runner(store, scrape_and_keep, cfg.colours, tz, os.environ.get("SCRAPER_EVENT_TITLE", "Arbejde"),
                     cfg.skip_words)
     print(f"employee ID: {cfg.employee_id!r}, periods: {cfg.periods}, "
           f"colours: {cfg.colours or 'not used'}, skip words: {cfg.skip_words}")
     ok = runner.run_once()
+    if "--cells" in sys.argv or not ok:
+        print("your day cells (date | colour | text):")
+        for c in seen:
+            colour = next((part.split(":", 1)[1].strip() for part in c.style.split(";")
+                           if part.strip().startswith("--bgcolor")), "")
+            print(f"  {c.element_id.split(';')[-1]} | {colour:28} | {c.text!r}")
     if ok:
         print(f"OK: {store.status.shifts} shifts saved")
         from datetime import datetime, timezone

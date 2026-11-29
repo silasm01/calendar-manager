@@ -59,6 +59,9 @@ def test_skip_words_can_be_changed():
 def test_old_colour_filter_still_works_and_warns_when_colours_changed():
     cells = [cell("2026-12-04", "16:00 - 21:00"), cell("2026-12-05", "Fri", OTHER), cell("2026-12-06", "")]
     assert len(parse_cells(cells, TZ, colours=["#91f073", "#55AB43"])) == 1
+    # Colours that no cell has: never "0 shifts", always an error.
+    with pytest.raises(ParseError, match="no shifts found"):
+        parse_cells([cell("2026-12-04", "Arbejde 16-20", "--bgcolor: red")], TZ, colours=["#91F073"])
     with pytest.raises(ParseError, match="remove SAMESYSTEM_SHIFT_COLOURS"):
         parse_cells([cell("2026-12-04", "16:00 - 21:00", "--bgcolor: rgba(80, 90, 204, 0.3)")], TZ,
                     colours=["#91F073"])
