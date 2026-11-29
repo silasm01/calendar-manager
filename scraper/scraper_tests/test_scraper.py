@@ -246,3 +246,23 @@ def test_period_url():
     assert period_url(base, "2026-12-07") == base.replace("2026-11-29", "2026-12-07")
     assert period_url(base + "?x=1", "2026-12-07").endswith("/full/2026-12-07/employees?x=1")
     assert period_url("https://in.samesystem.com/other/page", "2026-12-07") is None
+
+
+@pytest.mark.parametrize("text, expect", [
+    ("09:45 16:00", ("09:45", "16:00")),          # the new SameSystem page
+    ("09:45\n16:00", ("09:45", "16:00")),
+    ("09:45\t16:00\nKasse", ("09:45", "16:00")),
+    ("16:00 - 20:00", ("16:00", "20:00")),
+    ("16.00–20.00", ("16:00", "20:00")),
+    ("8:00 til 12:00", ("08:00", "12:00")),
+])
+def test_time_formats(text, expect):
+    (s,) = parse_cell(cell("2026-12-04", text, ""), TZ)
+    assert (s.start.astimezone(TZ).strftime("%H:%M"), s.end.astimezone(TZ).strftime("%H:%M")) == expect
+
+
+def test_space_format_two_shifts_and_lone_time_is_ignored():
+    shifts = parse_cells([cell("2026-12-04", "07:00 11:00\n17:00 21:00", ""),
+                          cell("2026-12-05", "09:45 16:00\n06:15", "")], TZ)
+    assert len(shifts) == 3
+    assert parse_cells([cell("2026-12-06", "Fridag 07:24", "")], TZ) == []

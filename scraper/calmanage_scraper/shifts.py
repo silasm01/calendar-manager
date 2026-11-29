@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-_TIME = re.compile(r"(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})")
+# A time range: "16:00 - 20:00", "16.00-20.00", "16:00 – 20:00", or two times
+# with only a space or a line break between them ("09:45 16:00", the new page).
+_TIME = re.compile(r"(?<![\d:.])(\d{1,2})[:.](\d{2})\s*(?:[-–—]|til)?\s*(\d{1,2})[:.](\d{2})(?![\d:])")
 _DATE = re.compile(r"(\d{4}-\d{2}-\d{2})\s*$")
 
 
