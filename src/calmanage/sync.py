@@ -156,7 +156,7 @@ def sync_source(session: Session, plugin: SourcePlugin, client: httpx.Client, se
 def sync_all(engine, settings: Settings, cfg: CalendarConfig, *,
              client_factory: ClientFactory | None = None,
              only: str | None = None, now: datetime | None = None,
-             write_client_factory=None) -> list[SyncRun] | None:
+             write_client_factory=None, push_sender=None) -> list[SyncRun] | None:
     """Sync every enabled source (or only one).
 
     Returns None if another sync is running (syncs run one at a time).
@@ -190,6 +190,14 @@ def sync_all(engine, settings: Settings, cfg: CalendarConfig, *,
         from .rules import apply_rules
         with session_scope(engine) as session:
             apply_rules(session, settings, cfg)
+        # Tell you about what still needs a decision. A push failure never
+        # stops the sync.
+        try:
+            from .push import notify
+            with session_scope(engine) as session:
+                notify(session, settings, now=now, sender=push_sender)
+        except Exception:  # noqa: BLE001
+            log.exception("push notifications failed")
         with session_scope(engine) as session:
             execute_pending(session, settings, cfg, client_factory=write_client_factory)
     finally:

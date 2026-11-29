@@ -13,10 +13,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from . import __version__, auth, decisions, rules
+from . import __version__, auth, decisions, push, rules
 from .config import CalendarConfig, Settings, get_settings, load_calendar_config
 from .db import init_db, make_engine, seed_from_config, session_scope
-from .models import Copy, Decision, Event, PlannedWrite, Route, Rule, RuleHit, Source, State, SyncRun
+from .models import (Copy, Decision, Event, PlannedWrite, PushSubscription, Route, Rule, RuleHit, Source,
+                     State, SyncRun)
 from .sync import ClientFactory, sync_all
 from .targets import is_live
 
@@ -52,9 +53,29 @@ class PreviewBody(BaseModel):
     conditions: rules.Conditions
 
 
+class SubKeys(BaseModel):
+    p256dh: str = Field(min_length=10, max_length=200)
+    auth: str = Field(min_length=10, max_length=100)
+
+
+class SubscribeBody(BaseModel):
+    endpoint: str = Field(pattern=r"^https://", max_length=1000)
+    keys: SubKeys
+    label: str = Field(default="", max_length=100)
+
+
+class UnsubscribeBody(BaseModel):
+    endpoint: str = Field(max_length=1000)
+
+
+class PushActionBody(BaseModel):
+    token: str = Field(max_length=2000)
+    action: Literal["share", "skip"]
+
+
 def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig] = None, *,
                client_factory: Optional[ClientFactory] = None, write_client_factory=None,
-               start_scheduler: bool = True) -> FastAPI:
+               push_sender=None, start_scheduler: bool = True) -> FastAPI:
     settings = settings or get_settings()
     cfg = cfg or load_calendar_config(settings.config)
     engine = make_engine(settings.database_url)
@@ -65,7 +86,7 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
 
     def run_sync(only: str | None = None):
         return sync_all(engine, settings, cfg, client_factory=client_factory, only=only,
-                        write_client_factory=write_client_factory)
+                        write_client_factory=write_client_factory, push_sender=push_sender)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -395,6 +416,69 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
                 raise HTTPException(status_code=400, detail=str(exc)) from None
         _execute()
         return {"ok": True, "write_mode": settings.write_mode.value}
+
+    # ---------- push ----------
+
+    def push_state(session: Session) -> dict:
+        subs = session.exec(select(PushSubscription).order_by(col(PushSubscription.id))).all()
+        return {"public_key": push.public_key(session), "prefs": push.get_prefs(session).model_dump(),
+                "devices": [{"id": x.id, "label": x.label, "endpoint": x.endpoint,
+                             "created_at": x.created_at.isoformat(),
+                             "last_ok_at": x.last_ok_at.isoformat() if x.last_ok_at else None,
+                             "failures": x.failures} for x in subs]}
+
+    @app.get("/api/push", dependencies=protected)
+    def push_info(session: SessionDep):
+        return push_state(session)
+
+    @app.post("/api/push/subscribe", dependencies=protected)
+    def push_subscribe(body: SubscribeBody):
+        with session_scope(engine) as s:
+            sub = s.exec(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint)).first()
+            sub = sub or PushSubscription(endpoint=body.endpoint, p256dh="", auth="")
+            sub.p256dh, sub.auth, sub.label, sub.failures = body.keys.p256dh, body.keys.auth, body.label, 0
+            s.add(sub)
+        return {"ok": True}
+
+    @app.post("/api/push/unsubscribe", dependencies=protected)
+    def push_unsubscribe(body: UnsubscribeBody):
+        with session_scope(engine) as s:
+            for sub in s.exec(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint)).all():
+                s.delete(sub)
+        return {"ok": True}
+
+    @app.delete("/api/push/devices/{device_id}", dependencies=protected)
+    def push_forget_device(device_id: int):
+        with session_scope(engine) as s:
+            sub = s.get(PushSubscription, device_id)
+            if sub:
+                s.delete(sub)
+        return {"ok": True}
+
+    @app.put("/api/push/prefs", dependencies=protected)
+    def push_prefs(body: push.PushPrefs):
+        with session_scope(engine) as s:
+            push.save_prefs(s, body)
+        return body.model_dump()
+
+    @app.post("/api/push/test", dependencies=protected)
+    def push_test():
+        with session_scope(engine) as s:
+            n = push.send_test(s, settings, sender=push_sender)
+        if n == 0:
+            raise HTTPException(status_code=400, detail="no device got the test; turn on notifications first")
+        return {"sent": n}
+
+    @app.post("/api/push/action")
+    def push_action(body: PushActionBody):
+        """Button on a notification. The signed token is the permission."""
+        with session_scope(engine) as s:
+            try:
+                keys = push.handle_action(s, settings, cfg, body.token, body.action)
+            except push.ActionError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
+        _execute()
+        return {"ok": True, "keys": keys, "write_mode": settings.write_mode.value}
 
     def _execute():
         from .targets import execute_pending

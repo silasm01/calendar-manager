@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     auth: Literal["required", "disabled"] = "required"   # "disabled" only for local development
     cookie_secure: Literal["auto", "always", "never"] = "auto"
     session_days: int = Field(default=30, ge=1, le=365)
-    frontend_dir: Path | None = None   # built UI; default: <package>/../../frontend/build
+    frontend_dir: Path | None = None   # built UI; default: the package's static folder
+    vapid_subject: str = "mailto:calmanage@localhost"   # contact for push services: mailto: or https:
     http_timeout_seconds: float = 20.0
 
     @field_validator("timezone")

@@ -186,3 +186,30 @@ class RuleHit(SQLModel, table=True):
     action: str
     created_at: datetime = ts(default_factory=utcnow)
     undone_at: Optional[datetime] = ts(default=None)
+
+
+class PushSubscription(SQLModel, table=True):
+    """One browser or phone that gets push notifications."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    endpoint: str = Field(unique=True)
+    p256dh: str
+    auth: str
+    label: str = ""                      # for example "Chrome on Android"
+    created_at: datetime = ts(default_factory=utcnow)
+    last_ok_at: Optional[datetime] = ts(default=None)
+    failures: int = 0
+
+
+class PushNotice(SQLModel, table=True):
+    """Something we told (or will tell) you about. `dedupe` stops repeats."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    dedupe: str = Field(unique=True)     # for example "new|<event key>"
+    kind: str                            # new | changed | sync-failed | summary | test
+    event_key: Optional[str] = Field(default=None, index=True)
+    title: str = ""
+    body: str = ""
+    created_at: datetime = ts(default_factory=utcnow)
+    held: bool = False                   # waits for the end of quiet hours
+    sent_at: Optional[datetime] = ts(default=None)
