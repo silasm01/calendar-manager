@@ -261,6 +261,7 @@ def save_target(session: Session, settings: Settings, data: dict[str, Any], key:
         options = _merge_options(specs, old, dict(data.get("options") or {}))
     except F.OptionError as exc:
         raise StoreError(str(exc)) from None
+    options = writer_class(kind).prepare_options(options)
     row.kind = kind
     row.name = name[:80]
     row.allow_writes = bool(data.get("allow_writes", row.allow_writes))

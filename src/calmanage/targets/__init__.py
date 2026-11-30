@@ -54,10 +54,17 @@ class TargetWriter(ABC):
     fields: list[FieldSpec] = []
     module: str | None = None
 
+    session: Session | None = None
+
     @classmethod
     def info(cls) -> PluginInfo:
         return PluginInfo(kind=cls.kind, label=cls.label or cls.kind, description=cls.description,
                           fields=list(cls.fields), module=cls.module)
+
+    @classmethod
+    def prepare_options(cls, options: dict) -> dict:
+        """Fill in options before they are saved (for example a new random token)."""
+        return options
 
     def __init__(self, target: TargetConfig, settings: Settings, client: httpx.Client):
         self.target, self.settings, self.client = target, settings, client
@@ -168,6 +175,7 @@ def execute_pending(session: Session, settings: Settings, cfg: CalendarConfig,
         with client:
             try:
                 writer = cls(target, settings, client)
+                writer.session = session   # for writers that store in the database (iCal feeds)
             except Exception as exc:  # noqa: BLE001 - bad settings: mark all, try again next time
                 log.warning("target %s: %s", tkey, exc)
                 continue

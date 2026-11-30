@@ -227,3 +227,12 @@ class PushNotice(SQLModel, table=True):
     created_at: datetime = ts(default_factory=utcnow)
     held: bool = False                   # waits for the end of quiet hours
     sent_at: Optional[datetime] = ts(default=None)
+
+
+class FeedItem(SQLModel, table=True):
+    """One event in an iCal feed target (module "feeds")."""
+
+    target_key: str = Field(primary_key=True)
+    uid: str = Field(primary_key=True)
+    vevent: str                        # the VEVENT block, as rendered for the target
+    updated_at: datetime = ts(default_factory=utcnow)

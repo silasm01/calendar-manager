@@ -37,7 +37,7 @@ def ev(**kw):
 # ---------- Google rendering ----------
 
 def test_plugins_are_registered():
-    assert known_kinds() == ["caldav", "google"]
+    assert known_kinds() == ["caldav", "feed", "google"]
 
 
 def test_google_render_privacy_buffers_and_no_reminders():
