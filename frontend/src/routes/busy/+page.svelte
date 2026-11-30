@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '$lib/api';
   import Icon from '$lib/Icon.svelte';
+  import HolidayTag from '$lib/HolidayTag.svelte';
   import { toast } from '$lib/state.svelte';
 
   type Block = { start: string; end: string; title: string; all_day: boolean };
@@ -92,7 +93,7 @@
 
     {#each wk.days as d (d.date)}
       <section class="card day" class:today={d.date === today} aria-label={dayName(d.date)}>
-        <div class="between dh"><h3>{dayName(d.date)}</h3>
+        <div class="between dh"><div class="row"><h3>{dayName(d.date)}</h3><HolidayTag day={d.date} /></div>
           {#if d.date === today}<span class="pill dry">today</span>{/if}</div>
         <div class="grid">
           <div></div>

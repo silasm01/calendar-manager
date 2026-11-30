@@ -6,6 +6,7 @@
   import { ago, dayKey, dayLabel, inTime, when } from '$lib/format';
   import EventSheet from '$lib/EventSheet.svelte';
   import Icon from '$lib/Icon.svelte';
+  import HolidayTag from '$lib/HolidayTag.svelte';
   import { color, inkFor, loadSources, savedMessage, sourceName, store, toast } from '$lib/state.svelte';
 
   type Item = { lead: EventItem; count: number };
@@ -172,7 +173,7 @@
     {/if}
 
     {#each groups as [day, items] (day)}
-      <div class="eyebrow">{dayLabel(day)}</div>
+      <div class="eyebrow dayhead">{dayLabel(day)} <HolidayTag {day} /></div>
       {#each items as it (it.lead.key)}
         {@const e = it.lead}
         <article class="card">
@@ -230,6 +231,7 @@
 {/if}
 
 <style>
+  .dayhead { display: flex; align-items: center; gap: 8px; }
   .later-toggle { align-self: center; }
   .snz { padding: 8px 12px; }
   .page { max-width: 640px; margin: 0 auto; }

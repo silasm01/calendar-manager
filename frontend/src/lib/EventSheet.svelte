@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, ek, type EventDetail, type Privacy } from './api';
-  import { longWhen, minutesOfDay, clock } from './format';
+  import { dayKey, longWhen, minutesOfDay, clock } from './format';
   import Icon from './Icon.svelte';
+  import HolidayTag from './HolidayTag.svelte';
   import { color, inkFor, savedMessage, sourceName, store, toast } from './state.svelte';
 
   let { eventKey, onclose, onchanged }: { eventKey: string; onclose: () => void; onchanged: () => void } = $props();
@@ -98,6 +99,7 @@
       <div>
         <h2 id="sheet-title">{ev.title || '(no title)'}</h2>
         <div class="muted small" style="margin-top: 4px">{longWhen(ev)}{ev.location ? ` · ${ev.location}` : ''}</div>
+        <div style="margin-top: 6px"><HolidayTag day={dayKey(ev)} /></div>
       </div>
 
       {#if ev.conflict}

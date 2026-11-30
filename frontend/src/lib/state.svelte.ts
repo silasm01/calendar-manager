@@ -5,7 +5,8 @@ export const store = $state({
   me: null as Me | null,
   sources: [] as Source[],
   toast: '' as string,
-  toastKind: 'ok' as 'ok' | 'error'
+  toastKind: 'ok' as 'ok' | 'error',
+  holidays: {} as Record<string, { name: string; kind: 'public' | 'observed' }>
 });
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -19,7 +20,27 @@ export function toast(message: string, kind: 'ok' | 'error' = 'ok') {
 export async function loadMe() {
   store.me = await api<Me>('/api/me');
   setZone(store.me.timezone);
+  void loadHolidays();
   return store.me;
+}
+
+/** Public holidays (module "holidays"): only a marker for you, never shared. */
+export async function loadHolidays() {
+  if (!store.me?.modules?.some((m) => m.key === 'holidays')) { store.holidays = {}; return; }
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const a = new Date(); a.setDate(a.getDate() - 60);
+  const b = new Date(); b.setDate(b.getDate() + 430);
+  try {
+    const list = await api<{ date: string; name: string; kind: 'public' | 'observed' }[]>(
+      `/api/m/holidays?start=${day(a)}&end=${day(b)}`);
+    store.holidays = Object.fromEntries(list.map((h) => [h.date, { name: h.name, kind: h.kind }]));
+  } catch {
+    store.holidays = {};
+  }
+}
+
+export function holiday(day: string) {
+  return store.holidays[day];
 }
 
 export async function loadSources() {

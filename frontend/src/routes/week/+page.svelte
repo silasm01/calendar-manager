@@ -3,7 +3,8 @@
   import { dayKey, isoDay, minutesOfDay, time } from '$lib/format';
   import EventSheet from '$lib/EventSheet.svelte';
   import Icon from '$lib/Icon.svelte';
-  import { color, sourceOf, store, toast } from '$lib/state.svelte';
+  import HolidayTag from '$lib/HolidayTag.svelte';
+  import { color, holiday, sourceOf, store, toast } from '$lib/state.svelte';
   import { onMount } from 'svelte';
 
   const START_H = 7, END_H = 23, PX = 40; // 07:00-23:00, 40 px per hour
@@ -162,7 +163,7 @@
       {@const k = isoDay(d)}
       <button class:on={active === k} class:today={k === today} onclick={() => jump(k)} aria-label={long(d)}>
         <span class="wd">{label(d).slice(0, 2)}</span><span class="dn">{d.getDate()}</span>
-        <span class="dots">{#each dotsFor(k) as src}<i style="background:{color(src)}"></i>{/each}</span>
+        <span class="dots">{#if holiday(k)}<i class="hd" title={holiday(k)?.name}></i>{/if}{#each dotsFor(k) as src}<i style="background:{color(src)}"></i>{/each}</span>
       </button>
     {/each}
   </nav>
@@ -172,7 +173,7 @@
       {@const k = isoDay(d)}
       {@const list = dayList(k)}
       <div class="dsec" data-day={k} bind:this={sections[k]}>
-        <h3 class:today={k === today}>{long(d)}{#if k === today}<span class="pill dry">today</span>{/if}</h3>
+        <h3 class:today={k === today}>{long(d)}{#if k === today}<span class="pill dry">today</span>{/if}<HolidayTag day={k} /></h3>
         {#each list as ev (ev.key + k)}
           {@const prot = sourceOf(ev.source)?.protect}
           <button class="arow" class:skipped={ev.state === 'skipped'} onclick={() => (open = ev.key)}>
@@ -202,7 +203,7 @@
     <div class="grid headrow">
       <div></div>
       {#each days as d}
-        <div class="dh" class:today={isoDay(d) === today}><div>{label(d)}</div><div class="num">{d.getDate()}</div></div>
+        <div class="dh" class:today={isoDay(d) === today}><div>{label(d)}</div><div class="num">{d.getDate()}</div><HolidayTag day={isoDay(d)} compact /></div>
       {/each}
     </div>
     <div class="grid alldayrow">
@@ -277,6 +278,7 @@
   .strip button.on { background: var(--surface); border-color: var(--line-strong); }
   .strip .dots { display: flex; gap: 3px; height: 6px; }
   .strip .dots i { width: 6px; height: 6px; border-radius: 3px; }
+  .strip .dots i.hd { background: none; border: 1.5px solid #c2571a; width: 4px; height: 4px; }
   .agenda { display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
   .dsec h3 { font-size: 14px; font-weight: 600; color: var(--ink-2); margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
   .dsec h3.today { color: var(--accent); }

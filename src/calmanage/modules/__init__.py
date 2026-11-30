@@ -147,4 +147,4 @@ def run_after_sync(ctx: "Ctx") -> None:
 
 
 # built-in modules
-from . import samesystem, hours, suggestions, busy  # noqa: E402,F401
+from . import samesystem, hours, suggestions, busy, holidays  # noqa: E402,F401
