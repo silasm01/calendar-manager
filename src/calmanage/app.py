@@ -95,7 +95,7 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
                push_sender=None, start_scheduler: bool = True) -> FastAPI:
     settings = settings or get_settings()
     if cfg is None:  # config.yaml is optional: it only fills an empty database
-        cfg = load_calendar_config(settings.config) if settings.config.exists() else CalendarConfig()
+        cfg = load_calendar_config(settings.config) if settings.config.is_file() else CalendarConfig()
     engine = make_engine(settings.database_url)
     init_db(engine)
     with session_scope(engine) as s:

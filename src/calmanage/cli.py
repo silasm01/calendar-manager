@@ -22,7 +22,7 @@ def _setup(args):
     settings = get_settings()
     path = Path(args.config) if args.config else settings.config
     # config.yaml is optional: it only fills an empty database.
-    cfg = load_calendar_config(path) if path.exists() else CalendarConfig()
+    cfg = load_calendar_config(path) if path.is_file() else CalendarConfig()
     return settings, cfg
 
 
