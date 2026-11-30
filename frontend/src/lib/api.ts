@@ -25,6 +25,7 @@ export interface EventItem {
   buffer_after: number | null;
   decided_by: string | null;
   conflict: string | null;
+  snoozed_until?: string | null;
 }
 
 export interface TargetInfo {

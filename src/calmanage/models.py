@@ -128,6 +128,7 @@ class Decision(SQLModel, table=True):
     decided_at: Optional[datetime] = ts(default=None)
     decided_by: Optional[str] = None     # web | push | rule:<id> | auto-update | undo
     conflict: Optional[str] = None       # why an auto-update did not happen
+    snoozed_until: Optional[datetime] = ts(default=None)  # "decide later": hidden until then (UTC)
     note: str = ""
     updated_at: datetime = ts(default_factory=utcnow)
 

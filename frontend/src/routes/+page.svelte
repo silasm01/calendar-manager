@@ -3,7 +3,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { api, ek, type EventItem } from '$lib/api';
-  import { ago, dayKey, dayLabel, when } from '$lib/format';
+  import { ago, dayKey, dayLabel, inTime, when } from '$lib/format';
   import EventSheet from '$lib/EventSheet.svelte';
   import Icon from '$lib/Icon.svelte';
   import { color, inkFor, loadSources, savedMessage, sourceName, store, toast } from '$lib/state.svelte';
@@ -19,9 +19,15 @@
 
   type Problem = { key: string; kind: string; title: string; detail: string; link: string };
   let problems = $state<Problem[]>([]);
+  let snoozed = $state<EventItem[]>([]);
+  let showSnoozed = $state(false);
 
   async function load() {
     api<Problem[]>('/api/problems').then((p) => (problems = p)).catch(() => {});
+    api<EventItem[]>('/api/inbox?include_snoozed=1').then((all) => {
+      const now = Date.now();
+      snoozed = all.filter((e) => e.snoozed_until && Date.parse(e.snoozed_until) > now);
+    }).catch(() => {});
     try {
       events = await api<EventItem[]>('/api/inbox');
     } catch (e) {
@@ -196,6 +202,20 @@
       {/each}
     {/each}
 
+    {#if snoozed.length}
+      <button class="btn ghost small later-toggle" onclick={() => (showSnoozed = !showSnoozed)}>
+        {snoozed.length} put off for later · {showSnoozed ? 'Hide' : 'Show'}</button>
+      {#if showSnoozed}
+        {#each snoozed as e (e.key)}
+          <div class="card snz">
+            <div class="between"><div><div class="small"><strong>{e.title || '(no title)'}</strong> · {sourceName(e.source)}</div>
+              <div class="tiny">{when(e)} · back {inTime(e.snoozed_until)}</div></div>
+              <button class="btn small" onclick={async () => { await api(`/api/events/${ek(e.key)}/snooze`, { method: 'DELETE' }); await load(); }}>Now</button></div>
+          </div>
+        {/each}
+      {/if}
+    {/if}
+
     {#if !loading && events.length === 0}
       <div class="empty">
         <p>All done. New events show here after the next sync.</p>
@@ -210,6 +230,8 @@
 {/if}
 
 <style>
+  .later-toggle { align-self: center; }
+  .snz { padding: 8px 12px; }
   .page { max-width: 640px; margin: 0 auto; }
   .head { padding: 24px 4px 10px; display: flex; flex-direction: column; gap: 10px; }
   .head p { margin: 0; }

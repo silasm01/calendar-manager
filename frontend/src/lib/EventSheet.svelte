@@ -61,6 +61,21 @@
     }
   }
 
+  async function later(until: string) {
+    if (!ev) return;
+    busy = true;
+    try {
+      await api(`/api/events/${ek(ev.key)}/snooze`, { method: 'POST', body: { until, series } });
+      toast(until === 'tomorrow' ? 'Put off until tomorrow' : until === 'next-week' ? 'Put off until next week' : 'Put off for 3 hours');
+      onchanged();
+      close();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
   function close() {
     dialog?.close();
     onclose();
@@ -137,7 +152,7 @@
             <span class="pill" class:dry={!t.live}>{t.live ? 'live' : 'dry run'}</span>
           </div>
         {:else}
-          <div class="small muted">No route from this source. Add one in config.yaml.</div>
+          <div class="small muted">No route from this source. Add one in Settings → Routes.</div>
         {/each}
         {#if ev.is_recurring && ev.series_count > 1}
           <label class="check"><input type="checkbox" bind:checked={series} /> Apply to all {ev.series_count} dates in this series</label>
@@ -150,6 +165,13 @@
           {ev.state === 'shared' ? 'Update copy' : 'Share'}
         </button>
       </div>
+      {#if ev.state === 'new' || ev.state === 'changed'}
+        <div class="row later"><span class="small muted">Decide later:</span>
+          <button class="btn small" disabled={busy} onclick={() => later('3h')}>In 3 hours</button>
+          <button class="btn small" disabled={busy} onclick={() => later('tomorrow')}>Tomorrow</button>
+          <button class="btn small" disabled={busy} onclick={() => later('next-week')}>Next week</button>
+        </div>
+      {/if}
       <a class="rule-link small" href="/rules?from={ek(ev.key)}" onclick={() => dialog?.close()}>Make a rule from this</a>
       {#if store.me?.write_mode !== 'live'}
         <p class="tiny center">Dry run: the app saves the decision but sends nothing to the calendars.</p>
@@ -159,6 +181,7 @@
 </dialog>
 
 <style>
+  .later { flex-wrap: wrap; justify-content: center; }
   dialog { border: none; padding: 0; margin: auto 0 0; width: 100%; max-width: 100%; max-height: 92dvh; background: transparent; }
   dialog::backdrop { background: rgba(22, 24, 29, 0.55); }
   .sheet { background: var(--surface); border-radius: 24px 24px 0 0; padding: 10px 20px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; max-height: 92dvh; overflow: auto; }

@@ -24,7 +24,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
@@ -47,8 +47,10 @@ class PushPrefs(BaseModel):
     quiet_start: Optional[str] = "22:00"   # local HH:MM; None = no quiet hours
     quiet_end: Optional[str] = "07:00"
     summary_over: int = Field(default=3, ge=1, le=50)
+    daily_at: Optional[str] = None          # local HH:MM for one daily summary; None = off
+    later_hours: int = Field(default=3, ge=1, le=72)   # "Later" on a push hides the event this long
 
-    @field_validator("quiet_start", "quiet_end")
+    @field_validator("quiet_start", "quiet_end", "daily_at")
     @classmethod
     def _hhmm(cls, v):
         if v in (None, ""):
@@ -137,7 +139,7 @@ class ActionError(ValueError):
 
 
 def handle_action(session: Session, settings: Settings, cfg: CalendarConfig, token: str,
-                  action: Literal["share", "skip"]) -> list[str]:
+                  action: Literal["share", "skip", "later"]) -> list[str]:
     data = read_action_token(session, token)
     if data is None:
         raise ActionError("the link is not valid or has expired")
@@ -150,6 +152,9 @@ def handle_action(session: Session, settings: Settings, cfg: CalendarConfig, tok
         raise ActionError("the event was deleted")
     if d is not None and d.state not in (State.NEW, State.CHANGED):
         raise ActionError(f"already decided ({d.state.value})")
+    if action == "later":
+        until = datetime.now(timezone.utc) + timedelta(hours=get_prefs(session).later_hours)
+        return decisions.snooze(session, key, until, series=bool(data.get("s")))
     fn = decisions.share if action == "share" else decisions.skip
     return fn(session, settings, cfg, key, by="push", series=bool(data.get("s")))
 
@@ -226,6 +231,9 @@ def _share_label(session: Session, source_key: str) -> str:
     return "Share as busy" if (r and r.default_privacy == "busy") else "Share"
 
 
+LATER = {"action": "later", "title": "Later"}   # a third button; phones that show two drop it
+
+
 def collect(session: Session, settings: Settings, now: datetime) -> list[Item]:
     """Items nobody was told about yet (no PushNotice with the same dedupe)."""
     tz = settings.tz
@@ -244,8 +252,12 @@ def collect(session: Session, settings: Settings, now: datetime) -> list[Item]:
         if ev.source_key not in routed:
             continue
         src = names.get(ev.source_key, ev.source_key)
+        if d.snoozed_until is not None and d.snoozed_until > now_n:
+            continue  # "decide later": not yet
         if d.state == State.NEW and d.decided_by is None:
             dedupe = f"new|{ev.key}"
+            if d.snoozed_until is not None:  # the snooze is over: tell you again
+                dedupe = f"again|{ev.key}|{d.snoozed_until:%Y%m%d%H%M}"
             if dedupe in told:
                 continue
             if ev.is_recurring:
@@ -256,17 +268,19 @@ def collect(session: Session, settings: Settings, now: datetime) -> list[Item]:
                     continue
                 series_done.add(sk)
                 n = sum(1 for e2, d2 in rows if e2.source_key == ev.source_key and e2.uid == ev.uid
-                        and d2.state == State.NEW and d2.decided_by is None)
+                        and d2.state == State.NEW and d2.decided_by is None
+                        and not (d2.snoozed_until and d2.snoozed_until > now_n))
                 body = f"{_fmt(ev, tz)}" + (f" · {n} dates" if n > 1 else "")
                 share = "Share all" if n > 1 else _share_label(session, ev.source_key)
-                token = make_action_token(session, ev.key, ["share", "skip"], series=n > 1)
+                token = make_action_token(session, ev.key, ["share", "skip", "later"], series=n > 1)
                 items.append(Item(dedupe, "new", ev.key, f"{src}: {ev.title or '(no title)'}", body,
-                                  [{"action": "share", "title": share}, {"action": "skip", "title": "Skip"}], token))
+                                  [{"action": "share", "title": share}, {"action": "skip", "title": "Skip"},
+                                   LATER], token))
             else:
-                token = make_action_token(session, ev.key, ["share", "skip"])
+                token = make_action_token(session, ev.key, ["share", "skip", "later"])
                 items.append(Item(dedupe, "new", ev.key, f"{src}: {ev.title or '(no title)'}", _fmt(ev, tz),
                                   [{"action": "share", "title": _share_label(session, ev.source_key)},
-                                   {"action": "skip", "title": "Skip"}], token))
+                                   {"action": "skip", "title": "Skip"}, LATER], token))
         elif d.state == State.CHANGED and d.conflict:
             dedupe = f"changed|{ev.key}|{hashlib.sha256(d.conflict.encode()).hexdigest()[:12]}"
             if dedupe in told:
@@ -352,6 +366,50 @@ def notify(session: Session, settings: Settings, now: datetime | None = None,
         session.add(PushNotice(dedupe=it.dedupe, kind=it.kind, event_key=it.event_key,
                                title=it.title, body=it.body, sent_at=now_n))
     return rep
+
+
+def waiting_count(session: Session, now: datetime) -> int:
+    """Events in the inbox now (new or changed, ask routes, not snoozed, not ended)."""
+    now_n = now.astimezone(timezone.utc).replace(tzinfo=None)
+    routed = decisions.ask_sources(session)
+    rows = session.exec(select(Event, Decision).join(Decision, Decision.event_key == Event.key)
+                        .where(col(Event.removed_at).is_(None), Event.end > now_n,
+                               col(Decision.state).in_([State.NEW, State.CHANGED]))).all()
+    return sum(1 for ev, d in rows if ev.source_key in routed
+               and not (d.snoozed_until and d.snoozed_until > now_n)
+               and (d.state == State.NEW or d.conflict))
+
+
+def daily_summary(session: Session, settings: Settings, now: datetime | None = None,
+                  sender: Sender | None = None) -> bool:
+    """One push a day at prefs.daily_at, if something waits. Runs every few minutes."""
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    prefs = get_prefs(session)
+    if not prefs.enabled or not prefs.daily_at:
+        return False
+    local = now.astimezone(settings.tz)
+    if local.strftime("%H:%M") < prefs.daily_at:
+        return False
+    today = local.date().isoformat()
+    row = session.get(AppMeta, "daily_summary_sent") or AppMeta(key="daily_summary_sent", value="")
+    if row.value == today:
+        return False
+    row.value = today
+    session.add(row)
+    from .problems import find
+    n = waiting_count(session, now)
+    probs = find(session, now)
+    if n == 0 and not probs:
+        return False
+    parts = []
+    if n:
+        parts.append(f"{n} {'event needs' if n == 1 else 'events need'} a decision")
+    if probs:
+        parts.append("; ".join(p.title for p in probs[:3]))
+    sender = sender or webpush_sender(session, settings)
+    send_all(session, {"title": "Today in CalManage", "body": " · ".join(parts), "tag": "daily", "url": "/",
+                       "actions": [], "token": None}, sender)
+    return True
 
 
 def send_test(session: Session, settings: Settings, sender: Sender | None = None) -> int:

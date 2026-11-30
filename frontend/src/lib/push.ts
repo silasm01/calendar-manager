@@ -5,6 +5,8 @@ export interface PushPrefs {
   quiet_start: string | null;
   quiet_end: string | null;
   summary_over: number;
+  daily_at: string | null;
+  later_hours: number;
 }
 
 export interface Device {

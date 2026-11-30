@@ -106,8 +106,8 @@ sw.addEventListener('notificationclick', (event) => {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.detail ?? 'The action failed');
-      const done = event.action === 'share' ? 'Shared' : 'Skipped';
-      const dry = body.write_mode === 'live' ? '' : ' (dry run: nothing sent)';
+      const done = event.action === 'share' ? 'Shared' : event.action === 'later' ? 'Later' : 'Skipped';
+      const dry = body.write_mode === 'live' || event.action === 'later' ? '' : ' (dry run: nothing sent)';
       await sw.registration.showNotification(`${done}${dry}`, {
         body: n.body ? n.title : '',
         tag: `done-${n.tag}`,

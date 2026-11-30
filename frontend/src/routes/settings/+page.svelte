@@ -68,7 +68,8 @@
       const p = pushInfo.prefs;
       pushInfo.prefs = await api('/api/push/prefs', { method: 'PUT', body: {
         enabled: p.enabled, quiet_start: p.quiet_start || null, quiet_end: p.quiet_end || null,
-        summary_over: Number(p.summary_over) || 3 } });
+        summary_over: Number(p.summary_over) || 3, daily_at: p.daily_at || null,
+        later_hours: Number(p.later_hours) || 3 } });
       toast('Saved');
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -153,6 +154,12 @@
         <label class="field"><span>One summary when more than this many arrive at once</span>
           <input type="number" min="1" max="50" bind:value={pushInfo.prefs.summary_over} onchange={savePrefs} /></label>
         <p class="tiny">During quiet hours, new items wait. You get one summary when quiet hours end.</p>
+        <div class="two">
+          <label class="field"><span>Daily summary at</span><input type="time" bind:value={pushInfo.prefs.daily_at} onchange={savePrefs} /></label>
+          <label class="field"><span>"Later" on a push waits (hours)</span>
+            <input type="number" min="1" max="72" bind:value={pushInfo.prefs.later_hours} onchange={savePrefs} /></label>
+        </div>
+        <p class="tiny">The daily summary tells you what still waits, and any problems. Empty: no daily summary.</p>
       </div>
       {#if pushInfo.devices.length}
         <div class="tiny">Devices</div>

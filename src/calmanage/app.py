@@ -11,6 +11,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlmodel import Session, col, select
 
 from . import __version__, auth, decisions, modules, push, rules, store
@@ -81,7 +82,12 @@ class RouteBody(BaseModel):
 
 class PushActionBody(BaseModel):
     token: str = Field(max_length=2000)
-    action: Literal["share", "skip"]
+    action: Literal["share", "skip", "later"]
+
+
+class SnoozeBody(BaseModel):
+    until: str = Field(max_length=40, description='"3h", "tomorrow", "next-week", or an ISO time')
+    series: bool = False
 
 
 def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig] = None, *,
@@ -160,12 +166,16 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
     def core_jobs() -> list:
         from . import backup
         from .modules import Job
+        def daily():
+            with session_scope(engine) as s:
+                push.daily_summary(s, settings, sender=push_sender)
+        jobs = [Job("daily-summary", daily, "interval", {"minutes": 5})]
         try:
             backup.db_path(settings)
         except backup.BackupError:
-            return []
-        return [Job("backup", lambda: backup.run_nightly(engine, settings), "cron",
-                    {"hour": 3, "minute": 30, "timezone": settings.timezone})]
+            return jobs
+        return jobs + [Job("backup", lambda: backup.run_nightly(engine, settings), "cron",
+                           {"hour": 3, "minute": 30, "timezone": settings.timezone})]
 
     def cookie_secure(request: Request) -> bool:
         if settings.cookie_secure == "always":
@@ -193,6 +203,8 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
             "buffer_after": d.buffer_after if d else None,
             "decided_by": d.decided_by if d else None,
             "conflict": d.conflict if d else None,
+            "snoozed_until": (d.snoozed_until.replace(tzinfo=timezone.utc).isoformat()
+                              if d and d.snoozed_until else None),
         }
 
     # ---------- public ----------
@@ -311,8 +323,9 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
         return [event_out(ev, d) for ev, d in session.exec(q).all()]
 
     @app.get("/api/inbox", dependencies=protected)
-    def inbox(session: SessionDep):
-        """Events that need a decision: new ones, and changed ones that could not auto-update."""
+    def inbox(session: SessionDep, include_snoozed: bool = False):
+        """Events that need a decision: new ones, and changed ones that could not auto-update.
+        Events you put off ("decide later") are left out until their time, unless include_snoozed."""
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         routed = select(Route.source_key).where(Route.enabled == True, Route.mode == "ask")  # noqa: E712
         q = (select(Event, Decision).join(Decision, Decision.event_key == Event.key)
@@ -320,6 +333,8 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
              .where(col(Event.removed_at).is_(None), Event.end > now)
              .where(col(Event.source_key).in_(routed))  # only "ask" routes need a decision
              .order_by(col(Event.start)))
+        if not include_snoozed:
+            q = q.where(or_(col(Decision.snoozed_until).is_(None), Decision.snoozed_until <= now))
         return [event_out(ev, d) for ev, d in session.exec(q).all()]
 
     @app.get("/api/events/{key:path}", dependencies=protected)
@@ -395,6 +410,49 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
                 raise HTTPException(status_code=400, detail=str(exc)) from None
         _execute()
         return {"ok": True, "keys": keys, "write_mode": settings.write_mode.value}
+
+    def _snooze_until(value: str) -> datetime:
+        tz = settings.tz
+        now_l = datetime.now(tz)
+        with Session(engine) as s:
+            prefs = push.get_prefs(s)
+        morning = prefs.daily_at or prefs.quiet_end or "08:00"
+        h, m = map(int, morning.split(":"))
+        if value.endswith("h") and value[:-1].isdigit() and 1 <= int(value[:-1]) <= 168:
+            return datetime.now(timezone.utc) + timedelta(hours=int(value[:-1]))
+        if value == "tomorrow":
+            return (now_l + timedelta(days=1)).replace(hour=h, minute=m, second=0, microsecond=0)
+        if value == "next-week":
+            days = 7 - now_l.weekday()   # next Monday
+            return (now_l + timedelta(days=days)).replace(hour=h, minute=m, second=0, microsecond=0)
+        try:
+            t = datetime.fromisoformat(value)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="unknown time") from None
+        return t if t.tzinfo else t.replace(tzinfo=tz)
+
+    @app.post("/api/events/{key:path}/snooze", dependencies=protected)
+    def snooze(key: str, body: SnoozeBody):
+        until = _snooze_until(body.until)
+        if until <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=400, detail="the time is in the past")
+        with session_scope(engine) as s:
+            try:
+                keys = decisions.snooze(s, key, until, series=body.series)
+            except decisions.DecisionError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
+        return {"ok": True, "keys": keys, "until": until.astimezone(timezone.utc).isoformat()}
+
+    @app.delete("/api/events/{key:path}/snooze", dependencies=protected)
+    def unsnooze(key: str):
+        """Bring an event you put off back into the inbox now."""
+        with session_scope(engine) as s:
+            d = s.get(Decision, key)
+            if d is None:
+                raise HTTPException(status_code=404, detail="unknown event")
+            d.snoozed_until = None
+            s.add(d)
+        return {"ok": True}
 
     # ---------- rules ----------
 

@@ -73,7 +73,7 @@ def test_few_new_events_get_one_push_each_with_buttons(engine, settings, cfg, se
     sync(engine, settings, cfg, server, fake)
     (endpoint, p), = fake.sent
     assert p["title"] == "Ronja: Yoga" and "Sat 5 Dec 11:00–12:00" in p["body"]
-    assert [a["action"] for a in p["actions"]] == ["share", "skip"]
+    assert [a["action"] for a in p["actions"]] == ["share", "skip", "later"]
     assert p["actions"][0]["title"] == "Share as busy"
     assert p["url"] == "/?event=ronja|r1|" and p["token"]
     sync(engine, settings, cfg, server, fake)
@@ -243,3 +243,52 @@ def test_real_webpush_encryption_path(engine, settings, monkeypatch):
     assert url.startswith("https://fcm.googleapis.com/")
     assert headers["content-encoding"] == "aes128gcm" and headers["authorization"].startswith("vapid t=")
     assert b"notifications work" not in data  # the payload is encrypted
+
+
+# ---------- decide later, daily summary ----------
+
+def test_snooze_hides_and_pushes_again_later(settings, cfg, server):
+    from datetime import datetime, timedelta, timezone
+
+    from sqlmodel import Session
+
+    from calmanage import push as P
+    from calmanage.models import Decision
+
+    from .test_api import H, client_for, k
+    c, app = client_for(settings, cfg, server)
+    with c:
+        c.post("/api/sync")
+        key = c.get("/api/inbox").json()[0]["key"]
+        r = c.post(f"/api/events/{k(key)}/snooze", json={"until": "3h"}, headers=H)
+        assert r.status_code == 200 and r.json()["keys"] == [key]
+        assert key not in {e["key"] for e in c.get("/api/inbox").json()}
+        assert key in {e["key"] for e in c.get("/api/inbox", params={"include_snoozed": 1}).json()}
+        assert c.post(f"/api/events/{k(key)}/snooze", json={"until": "yesterday"}, headers=H).status_code == 400
+        with Session(app.state.engine) as s:
+            d = s.get(Decision, key)
+            d.snoozed_until = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=1)
+            s.add(d)
+            s.commit()
+            items = P.collect(s, settings, datetime.now(timezone.utc))
+        assert any(i.dedupe.startswith(f"again|{key}|") for i in items)
+        assert key in {e["key"] for e in c.get("/api/inbox").json()}
+
+
+def test_daily_summary_once_a_day(settings, engine, monkeypatch):
+    from datetime import datetime, timezone
+
+    from calmanage import push as P
+    from calmanage.db import session_scope
+    from calmanage.models import PushSubscription
+    sent = []
+    with session_scope(engine) as s:
+        P.save_prefs(s, P.PushPrefs(daily_at="08:00", quiet_start=None, quiet_end=None))
+        s.add(PushSubscription(endpoint="https://push.test/1", p256dh="x" * 20, auth="y" * 12))
+    monkeypatch.setattr(P, "waiting_count", lambda session, now: 4)
+    early = datetime(2026, 12, 1, 6, 0, tzinfo=timezone.utc)    # 07:00 local
+    late = datetime(2026, 12, 1, 7, 5, tzinfo=timezone.utc)     # 08:05 local
+    for when, expect in ((early, False), (late, True), (late, False)):
+        with session_scope(engine) as s:
+            assert P.daily_summary(s, settings, now=when, sender=lambda sub, p: sent.append(p)) is expect
+    assert len(sent) == 1 and "4 events need a decision" in sent[0]["body"]

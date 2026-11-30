@@ -322,3 +322,22 @@ def resync(session: Session, settings: Settings, cfg: CalendarConfig, sources: s
             session.add(d)
         planned += sync_copies(session, settings, cfg, ev, d)
     return planned
+
+
+def snooze(session: Session, key: str, until: datetime, *, series: bool = False) -> list[str]:
+    """Decide later: hide the event (or its series) from the inbox and pushes until `until`."""
+    ev, d = _get(session, key)
+    if d.state not in (State.NEW, State.CHANGED):
+        raise DecisionError(f"already decided ({d.state.value})")
+    until_n = until.astimezone(timezone.utc).replace(tzinfo=None)
+    keys = series_keys(session, ev) if series else [key]
+    done = []
+    for k in keys:
+        dd = session.get(Decision, k)
+        if dd is None or dd.state not in (State.NEW, State.CHANGED):
+            continue
+        dd.snoozed_until = until_n
+        dd.updated_at = utcnow()
+        session.add(dd)
+        done.append(k)
+    return done
