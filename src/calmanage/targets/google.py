@@ -112,6 +112,32 @@ CREDENTIALS_FIELD = FieldSpec(
     help="Path inside the container. Empty: CALMANAGE_GOOGLE_CREDENTIALS.")
 
 
+def access_token(info: dict, client: httpx.Client) -> str:
+    """A cached access token for the service account (one login per hour)."""
+    email = info["client_email"]
+    with _token_lock:
+        tok = _tokens.get(email)
+        if tok and tok[1] - 60 > time.time():
+            return tok[0]
+        now = int(time.time())
+        r = client.post(info.get("token_uri", "https://oauth2.googleapis.com/token"),
+                        data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                              "assertion": _signed_jwt(info, now)})
+        if r.status_code != 200:
+            raise RuntimeError(f"Google login failed: HTTP {r.status_code} {r.text[:200]}")
+        data = r.json()
+        _tokens[email] = (data["access_token"], now + int(data.get("expires_in", 3600)))
+        return data["access_token"]
+
+
+def credentials_for(options_owner, settings) -> dict:
+    """The service account key for a Google source or target."""
+    path = options_owner.opt("credentials_file") or settings.google_credentials
+    if not path:
+        raise LookupError(f"{options_owner.key}: set CALMANAGE_GOOGLE_CREDENTIALS or the key file")
+    return load_credentials(Path(path))
+
+
 @register("google")
 class GoogleWriter(TargetWriter):
     label = "Google calendar"
@@ -125,30 +151,14 @@ class GoogleWriter(TargetWriter):
         cal = target.resolved_calendar_id()
         if not cal:
             raise LookupError(f"target {target.key}: no calendar ID")
-        path = target.opt("credentials_file") or settings.google_credentials
-        if not path:
-            raise LookupError(f"target {target.key}: set CALMANAGE_GOOGLE_CREDENTIALS or credentials_file")
-        self.info = load_credentials(Path(path))
+        self.info = credentials_for(target, settings)
         self.events_url = f"{API}/calendars/{quote(cal, safe='')}/events"
         self.calendar_url = f"{API}/calendars/{quote(cal, safe='')}"
 
     # ----- auth -----
 
     def _token(self) -> str:
-        email = self.info["client_email"]
-        with _token_lock:
-            tok = _tokens.get(email)
-            if tok and tok[1] - 60 > time.time():
-                return tok[0]
-            now = int(time.time())
-            r = self.client.post(self.info.get("token_uri", "https://oauth2.googleapis.com/token"),
-                                 data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                                       "assertion": _signed_jwt(self.info, now)})
-            if r.status_code != 200:
-                raise RuntimeError(f"Google login failed: HTTP {r.status_code} {r.text[:200]}")
-            data = r.json()
-            _tokens[email] = (data["access_token"], now + int(data.get("expires_in", 3600)))
-            return data["access_token"]
+        return access_token(self.info, self.client)
 
     def _req(self, method: str, url: str, **kw) -> httpx.Response:
         headers = {"Authorization": f"Bearer {self._token()}"}

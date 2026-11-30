@@ -94,5 +94,5 @@ def known_kinds() -> list[str]:
     return sorted(_REGISTRY)
 
 
-from . import ics  # noqa: E402,F401  (register built-in plugins)
+from . import google, ics  # noqa: E402,F401  (register built-in plugins)
 from .. import modules as _modules  # noqa: E402,F401  (modules can give more source kinds)
