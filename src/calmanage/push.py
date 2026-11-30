@@ -221,7 +221,8 @@ def _fmt(ev: Event, tz) -> str:
 
 
 def _share_label(session: Session, source_key: str) -> str:
-    r = session.exec(select(Route).where(Route.source_key == source_key, Route.enabled == True)).first()  # noqa: E712
+    r = session.exec(select(Route).where(Route.source_key == source_key, Route.enabled == True,  # noqa: E712
+                                         Route.mode == "ask")).first()
     return "Share as busy" if (r and r.default_privacy == "busy") else "Share"
 
 
@@ -231,7 +232,7 @@ def collect(session: Session, settings: Settings, now: datetime) -> list[Item]:
     now_n = now.astimezone(timezone.utc).replace(tzinfo=None)
     told = set(session.exec(select(PushNotice.dedupe)).all())
     names = {s.key: s.name for s in session.exec(select(Source)).all()}
-    routed = set(session.exec(select(Route.source_key).where(Route.enabled == True)).all())  # noqa: E712
+    routed = decisions.ask_sources(session)  # only "ask" routes need a decision
     items: list[Item] = []
 
     rows = session.exec(select(Event, Decision).join(Decision, Decision.event_key == Event.key)

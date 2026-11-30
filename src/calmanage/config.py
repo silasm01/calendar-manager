@@ -36,7 +36,8 @@ class Settings(BaseSettings):
     cookie_secure: Literal["auto", "always", "never"] = "auto"
     session_days: int = Field(default=30, ge=1, le=365)
     frontend_dir: Path | None = None   # built UI; default: the package's static folder
-    vapid_subject: str = "mailto:calmanage@localhost"   # contact for push services: mailto: or https:
+    vapid_subject: str = "mailto:calmanage@localhost"
+    google_credentials: Path | None = None   # service account key file for "google" targets   # contact for push services: mailto: or https:
     http_timeout_seconds: float = 20.0
 
     @field_validator("timezone")
@@ -82,12 +83,29 @@ class SourceConfig(BaseModel):
 class TargetConfig(BaseModel):
     key: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
     name: str
-    kind: str = "caldav"
+    kind: Literal["caldav", "google"] = "caldav"
+    # caldav
     url: str | None = None
     url_env: str | None = None
     username_env: str | None = None
     password_env: str | None = None
+    # google: the calendar ID ("...@group.calendar.google.com"), and the
+    # service account key file (default: CALMANAGE_GOOGLE_CREDENTIALS)
+    calendar_id: str | None = None
+    calendar_id_env: str | None = None
+    credentials_file: str | None = None
     allow_writes: bool = False
+
+    @model_validator(mode="after")
+    def _has_place(self) -> "TargetConfig":
+        if self.kind == "google" and not (self.calendar_id or self.calendar_id_env):
+            raise ValueError(f"target {self.key}: set calendar_id or calendar_id_env")
+        return self
+
+    def resolved_calendar_id(self) -> str | None:
+        if self.calendar_id_env:
+            return os.environ.get(self.calendar_id_env, "").strip() or None
+        return self.calendar_id
 
     def resolved_url(self) -> str | None:
         if self.url_env:
@@ -95,10 +113,22 @@ class TargetConfig(BaseModel):
         return self.url
 
 
+RouteMode = Literal["ask", "always"]
+
+
 class RouteConfig(BaseModel):
+    """A route sends copies of a source's events to a target.
+
+    mode "ask": you decide per event (inbox, push, rules).
+    mode "always": every event is copied, with no decision (for example work shifts).
+    Routes here are only the starting point: after the first start you
+    change them in the app (Settings → Routes), and the app keeps that.
+    """
+
     source: str
     target: str
     enabled: bool = True
+    mode: RouteMode = "ask"
     default_privacy: Privacy = "busy"
     buffer_before: int = Field(default=0, ge=0, le=720)
     buffer_after: int = Field(default=0, ge=0, le=720)

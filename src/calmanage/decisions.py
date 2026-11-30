@@ -1,5 +1,10 @@
 """Decisions: share, skip, update and remove copies of events.
 
+A route has a mode:
+- "ask":    the event goes to the target only when its decision is SHARED.
+- "always": every event goes to the target, with no decision.
+sync_copies() makes the copies of one event match its routes and decision.
+
 Every change to a target calendar goes through calmanage.targets as a
 PlannedWrite, so it is a dry run unless both write locks are open.
 """
@@ -13,9 +18,9 @@ from datetime import datetime, timedelta, timezone
 from sqlmodel import Session, col, select
 
 from .config import CalendarConfig, Settings
-from .copies import Effective, copy_uid, render_copy
+from .copies import Effective, copy_uid
 from .models import Copy, Decision, Event, Route, Source, State, utcnow
-from .targets import plan_delete, plan_put
+from .targets import plan_delete, plan_put, render_for
 
 log = logging.getLogger(__name__)
 
@@ -26,8 +31,17 @@ class DecisionError(ValueError):
     pass
 
 
-def routes_for(session: Session, source_key: str) -> list[Route]:
-    return session.exec(select(Route).where(Route.source_key == source_key, Route.enabled == True)).all()  # noqa: E712
+def routes_for(session: Session, source_key: str, mode: str | None = None) -> list[Route]:
+    q = select(Route).where(Route.source_key == source_key, Route.enabled == True)  # noqa: E712
+    if mode:
+        q = q.where(Route.mode == mode)
+    return session.exec(q).all()
+
+
+def ask_sources(session: Session) -> set[str]:
+    """Sources whose events need a decision (they have an enabled "ask" route)."""
+    return set(session.exec(select(Route.source_key).where(Route.enabled == True,  # noqa: E712
+                                                           Route.mode == "ask")).all())
 
 
 def effective(decision: Decision, route: Route) -> Effective:
@@ -95,19 +109,27 @@ def overlaps(session: Session, event: Event, eff: Effective) -> list[Overlap]:
     return out
 
 
-def _write_copies(session: Session, settings: Settings, cfg: CalendarConfig, event: Event,
-                  decision: Decision) -> int:
+def sync_copies(session: Session, settings: Settings, cfg: CalendarConfig, event: Event,
+                decision: Decision) -> int:
+    """Make this event's copies match its routes and decision. Returns planned writes."""
     planned = 0
-    wanted_targets = set()
+    keep: set[str] = set()
+    removed = event.removed_at is not None
     for route in routes_for(session, event.source_key):
+        if route.mode == "ask" and decision.state == State.CHANGED:
+            keep.add(route.target_key)  # waits for your decision: leave the old copy
+            continue
+        wanted = route.mode == "always" or decision.state == State.SHARED
+        if removed or not wanted:
+            continue
         try:
             target = cfg.target(route.target_key)
         except KeyError:
             continue
-        wanted_targets.add(target.key)
+        keep.add(target.key)
         eff = effective(decision, route)
         uid = copy_uid(event.key, target.key)
-        payload, rhash = render_copy(event, eff, uid)
+        payload, rhash = render_for(target, event, eff, uid)
         existing = session.get(Copy, (event.key, target.key))
         if existing and existing.render_hash == rhash:
             continue  # the copy is already like this
@@ -119,9 +141,9 @@ def _write_copies(session: Session, settings: Settings, cfg: CalendarConfig, eve
             existing = Copy(event_key=event.key, target_key=target.key, copy_uid=uid, render_hash=rhash)
         session.add(existing)
         planned += 1
-    # Copies in targets that are no longer routed: remove them.
+    # Copies that are no longer wanted (skipped, route off, event deleted): remove them.
     for c in session.exec(select(Copy).where(Copy.event_key == event.key)).all():
-        if c.target_key not in wanted_targets:
+        if c.target_key not in keep:
             planned += _delete_copy(session, settings, cfg, event, c)
     return planned
 
@@ -182,7 +204,7 @@ def share(session: Session, settings: Settings, cfg: CalendarConfig, key: str, *
         d.state, d.shared_hash, d.conflict = State.SHARED, ev.content_hash, None
         d.decided_at, d.decided_by, d.updated_at = now, by, now
         session.add(d)
-        _write_copies(session, settings, cfg, ev, d)
+        sync_copies(session, settings, cfg, ev, d)
     return keys
 
 
@@ -193,10 +215,10 @@ def skip(session: Session, settings: Settings, cfg: CalendarConfig, key: str, *,
     now = utcnow()
     for k in keys:
         ev, d = _get(session, k)
-        _delete_all_copies(session, settings, cfg, ev)
         d.state, d.shared_hash, d.conflict = State.SKIPPED, None, None
         d.decided_at, d.decided_by, d.updated_at = now, by, now
         session.add(d)
+        sync_copies(session, settings, cfg, ev, d)  # "always" routes keep their copy
     return keys
 
 
@@ -205,6 +227,7 @@ class AfterSyncReport:
     auto_updated: int = 0
     conflicts: int = 0
     copies_removed: int = 0
+    always: int = 0
 
 
 def after_sync(session: Session, settings: Settings, cfg: CalendarConfig) -> AfterSyncReport:
@@ -222,7 +245,7 @@ def after_sync(session: Session, settings: Settings, cfg: CalendarConfig) -> Aft
         if ev.end <= now:
             continue
         hits: list[Overlap] = []
-        for route in routes_for(session, ev.source_key):
+        for route in routes_for(session, ev.source_key, mode="ask"):
             hits.extend(overlaps(session, ev, effective(d, route)))
         if hits:
             text = "New time overlaps " + "; ".join(sorted({h.describe(settings.tz) for h in hits}))
@@ -230,12 +253,16 @@ def after_sync(session: Session, settings: Settings, cfg: CalendarConfig) -> Aft
                 d.conflict, d.updated_at = text, now
                 session.add(d)
                 rep.conflicts += 1
+            sync_copies(session, settings, cfg, ev, d)  # "always" routes still update
             continue
         d.state, d.shared_hash, d.conflict = State.SHARED, ev.content_hash, None
         d.decided_at, d.decided_by, d.updated_at = now, "auto-update", now
         session.add(d)
-        _write_copies(session, settings, cfg, ev, d)
+        sync_copies(session, settings, cfg, ev, d)
         rep.auto_updated += 1
+
+    # "always" routes: new and changed events get their copies.
+    rep.always = sync_always(session, settings, cfg)
 
     removed = session.exec(select(Event).join(Copy, Copy.event_key == Event.key)
                            .where(col(Event.removed_at).is_not(None))).all()
@@ -249,28 +276,49 @@ def after_sync(session: Session, settings: Settings, cfg: CalendarConfig) -> Aft
 
 
 def replan_all(session: Session, settings: Settings, cfg: CalendarConfig) -> int:
-    """Plan a PUT for every future shared event, for example after you switch
-    to live mode. Copies that are already planned the same way are written again."""
-    now = utcnow()
-    rows = session.exec(select(Event, Decision).join(Decision, Decision.event_key == Event.key)
-                        .where(Decision.state == State.SHARED, col(Event.removed_at).is_(None),
-                               Event.end > now)).all()
-    n = 0
-    for ev, d in rows:
-        for c in session.exec(select(Copy).where(Copy.event_key == ev.key)).all():
-            c.render_hash = ""  # force a new PUT
-            session.add(c)
-        session.flush()
-        n += _write_copies(session, settings, cfg, ev, d)
-    return n
+    """Plan a write of every copy that should exist, for example after you
+    switch to live mode. Copies that were planned before are written again."""
+    for c in session.exec(select(Copy)).all():
+        c.render_hash = ""  # force a new PUT
+        session.add(c)
+    session.flush()
+    sources = set(session.exec(select(Route.source_key).where(Route.enabled == True)).all())  # noqa: E712
+    return resync(session, settings, cfg, sources)
 
 
 def reset(session: Session, settings: Settings, cfg: CalendarConfig, key: str, *, by: str) -> None:
     """Put an event back in the inbox: delete its copies, state NEW."""
     event, d = _get(session, key)
-    _delete_all_copies(session, settings, cfg, event)
     now = utcnow()
     d.state, d.shared_hash, d.conflict = State.NEW, None, None
     d.privacy = d.buffer_before = d.buffer_after = None
     d.decided_at, d.decided_by, d.updated_at = now, by, now
     session.add(d)
+    sync_copies(session, settings, cfg, event, d)
+
+
+def sync_always(session: Session, settings: Settings, cfg: CalendarConfig,
+                source_key: str | None = None) -> int:
+    """Keep the copies on "always" routes current for all future events."""
+    q = select(Route.source_key).where(Route.enabled == True, Route.mode == "always")  # noqa: E712
+    sources = set(session.exec(q).all())
+    if source_key:
+        sources &= {source_key}
+    return resync(session, settings, cfg, sources)
+
+
+def resync(session: Session, settings: Settings, cfg: CalendarConfig, sources: set[str]) -> int:
+    """Run sync_copies for every future event of these sources (after a route change)."""
+    if not sources:
+        return 0
+    now = utcnow()
+    rows = session.exec(select(Event).where(col(Event.source_key).in_(sources),
+                                            col(Event.removed_at).is_(None), Event.end > now)).all()
+    planned = 0
+    for ev in rows:
+        d = session.get(Decision, ev.key)
+        if d is None:
+            d = Decision(event_key=ev.key)
+            session.add(d)
+        planned += sync_copies(session, settings, cfg, ev, d)
+    return planned

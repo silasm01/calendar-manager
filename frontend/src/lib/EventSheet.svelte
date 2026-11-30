@@ -133,7 +133,7 @@
         <div class="label">Send to</div>
         {#each ev.targets as t}
           <div class="between target">
-            <span>{t.name}{t.has_copy ? ' · has a copy' : ''}</span>
+            <span>{t.name}{t.mode === 'always' ? ' · always' : ''}{t.has_copy ? ' · has a copy' : ''}</span>
             <span class="pill" class:dry={!t.live}>{t.live ? 'live' : 'dry run'}</span>
           </div>
         {:else}

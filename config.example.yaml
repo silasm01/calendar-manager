@@ -26,48 +26,48 @@ sources:
     protect: true
 
 targets:
-  - key: family-blocked
-    name: Family – blocked
-    kind: caldav
-    url_env: FAMILY_BLOCKED_URL
-    username_env: RADICALE_USERNAME
-    password_env: RADICALE_PASSWORD
+  # Google calendars in your own account. Share each one with the service
+  # account's email address ("Make changes to events"). The calendar ID is
+  # in Google Calendar: Settings → the calendar → "Integrate calendar".
+  - key: family-calendar
+    name: Family calendar
+    kind: google
+    calendar_id_env: GOOGLE_FAMILY_CALENDAR_ID
     allow_writes: false        # second lock; see CALMANAGE_WRITE_MODE
 
-  - key: ronja-blocked
-    name: Ronja – blocked
-    kind: caldav
-    url_env: RONJA_BLOCKED_URL
-    username_env: RADICALE_USERNAME
-    password_env: RADICALE_PASSWORD
+  - key: ronja-calendar
+    name: Ronja calendar
+    kind: google
+    calendar_id_env: GOOGLE_RONJA_CALENDAR_ID
     allow_writes: false
 
-  # The old app's scraper wrote shifts straight into the Radicale calendar
-  # "Arbejde". To keep that calendar updated, add it as a target and turn on
-  # the route "work -> arbejde" below (it needs live mode to send anything).
-  # - key: arbejde
-  #   name: Arbejde
+  # A CalDAV calendar (for example Radicale) works too:
+  # - key: radicale-blocked
+  #   name: Radicale – blocked
   #   kind: caldav
-  #   url_env: ARBEJDE_CALENDAR_URL
+  #   url_env: RADICALE_BLOCKED_URL
   #   username_env: RADICALE_USERNAME
   #   password_env: RADICALE_PASSWORD
   #   allow_writes: false
 
-# Which source sends copies to which target
+# Which source sends copies to which target. These are only the starting
+# point: after the first start, change routes in the app (Settings → Routes).
+#   mode ask:    you decide per event (inbox, push, rules)
+#   mode always: every event is copied, with no decision
 routes:
   - source: family
-    target: ronja-blocked
+    target: ronja-calendar
+    mode: ask
     default_privacy: busy      # busy | title | full
-    # buffer_before: 0         # minutes
-    # buffer_after: 0
   - source: ronja
-    target: family-blocked
+    target: family-calendar
+    mode: ask
     default_privacy: busy
-  # Work shifts to other calendars: off for now. Remove the # to turn on.
-  # - source: work
-  #   target: arbejde
-  #   default_privacy: full
-  # - source: work
-  #   target: family-blocked
-  # - source: work
-  #   target: ronja-blocked
+  - source: work
+    target: family-calendar
+    mode: always
+    default_privacy: title     # shows "Arbejde"
+  - source: work
+    target: ronja-calendar
+    mode: always
+    default_privacy: title

@@ -67,6 +67,7 @@ class Route(SQLModel, table=True):
     source_key: str = Field(foreign_key="source.key", index=True)
     target_key: str = Field(foreign_key="target.key", index=True)
     enabled: bool = True
+    mode: str = "ask"                    # ask: you decide per event; always: every event, no decision
     default_privacy: str = "busy"
     buffer_before: int = 0
     buffer_after: int = 0

@@ -45,9 +45,15 @@ def cmd_check(args) -> int:
         except LookupError as exc:
             ok = False
             print(f"  source {s.key}: {exc}")
+    from .targets import check_target
     for t in cfg.targets:
         lock = "writes allowed" if t.allow_writes else "writes locked"
-        print(f"  target {t.key}: {lock}")
+        try:
+            result = check_target(t, settings)  # read-only: no event is written
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            result = f"{type(exc).__name__}: {exc}"
+        print(f"  target {t.key} ({t.kind}): {lock}; {result}")
     return 0 if ok else 1
 
 

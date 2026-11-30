@@ -18,6 +18,8 @@ This is a rewrite of [calendar-manager](https://github.com/silasm01/calendar-man
 | Changed events update their copy automatically, unless the new time overlaps a shared event or a protected source (work) | |
 | Deleted events get their copy deleted | |
 | Login (one user), API token | |
+| Targets as plugins: Google Calendar (service account) and CalDAV (for example Radicale) | |
+| Routes set in the app: Off / Ask me / Always per source and target, with privacy and buffers | |
 | Installable app (PWA) with offline start; Web Push with Share/Skip buttons, summaries and quiet hours | |
 | Rules: share, skip or "ask me" by calendar, title words, all-day, repeats, free/busy, weekday, time of day and length; first match wins; preview, log and undo | |
 
@@ -189,14 +191,54 @@ Safety:
 `GET /status` on the scraper shows the last try, the last success and the
 last error. `POST /run` starts a scrape now.
 
+## Routes
+
+A route sends copies of one source's events to one target, in one of two
+modes:
+
+- **Ask me**: you decide each event (inbox, push, rules).
+- **Always**: every event is copied, with no decision. Use it for work
+  shifts.
+
+Set routes in the app: **Settings → Routes**. The routes in `config.yaml`
+are only the starting point for the first start; after that the app keeps
+your choices. A change updates the copies of future events at once (as
+planned writes in dry-run mode).
+
+## Google Calendar targets
+
+The app writes straight into Google calendars that you own, with a
+service account. No Radicale and no Google Apps Script are needed.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/): make a
+   project, turn on the **Google Calendar API**, make a **service
+   account**, and add a **JSON key** to it. Download the key.
+2. Save the key as `secrets/google-service-account.json` next to
+   `docker-compose.yml` (the folder is mounted read-only).
+3. In Google Calendar, for each target calendar: **Settings and sharing →
+   Share with specific people** → add the service account's email
+   (`...@...iam.gserviceaccount.com`) with **Make changes to events**.
+4. Copy the **Calendar ID** (Settings → the calendar → Integrate calendar)
+   into `.env` (`GOOGLE_FAMILY_CALENDAR_ID`, `GOOGLE_RONJA_CALENDAR_ID`).
+5. Run `calmanage check`. Each Google target must say `OK: can read ...`.
+   The check only reads.
+
+The copies have their own stable IDs, so a new write replaces the same
+event. They have no reminders, so the people who see the calendar get no
+alerts for them.
+
+A new target type (for example Outlook) is a plugin: a class in
+`src/calmanage/targets/` with `render`, `put`, `delete` and `check`,
+marked with `@register("kind")`.
+
 ## Going live
 
 1. Run the app in dry-run mode (the default) and check the inbox, the
    rules and `calmanage planned --payload`.
-2. Give the app its own Radicale user with write access to the target
-   calendars only, and set `RADICALE_USERNAME` and `RADICALE_PASSWORD`.
-   Turn off anonymous writes in Radicale.
-3. Empty the target calendars if they hold copies from another tool.
+2. Set up the targets (see "Google Calendar targets") and check that
+   `calmanage check` says OK for each one.
+3. Empty the target calendars if they hold copies from another tool (for
+   example the old Google Apps Script), or turn that tool off first.
 4. Open both write locks: `CALMANAGE_WRITE_MODE=live` and
    `allow_writes: true` on each target. Restart the app.
 5. Run `calmanage replan`. It writes a copy of every shared event.

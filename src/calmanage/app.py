@@ -68,6 +68,16 @@ class UnsubscribeBody(BaseModel):
     endpoint: str = Field(max_length=1000)
 
 
+class RouteBody(BaseModel):
+    source: str
+    target: str
+    enabled: bool = True
+    mode: Literal["ask", "always"] = "ask"
+    default_privacy: Literal["busy", "title", "full"] = "busy"
+    buffer_before: int = Field(default=0, ge=0, le=720)
+    buffer_after: int = Field(default=0, ge=0, le=720)
+
+
 class PushActionBody(BaseModel):
     token: str = Field(max_length=2000)
     action: Literal["share", "skip"]
@@ -206,16 +216,39 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
                         "last_sync": last.model_dump(mode="json") if last else None})
         return out
 
+    def routes_state(session: Session) -> dict:
+        return {
+            "sources": [{"key": s.key, "name": s.name, "color": s.color} for s in cfg.sources if s.enabled],
+            "targets": [{"key": t.key, "name": t.name, "kind": t.kind, "live": is_live(t, settings)}
+                        for t in cfg.targets],
+            "routes": [r.model_dump() for r in session.exec(select(Route)).all()],
+        }
+
     @app.get("/api/routes", dependencies=protected)
     def routes(session: SessionDep):
-        out = []
-        for r in session.exec(select(Route)).all():
-            try:
-                live = is_live(cfg.target(r.target_key), settings)
-            except KeyError:
-                live = False
-            out.append({**r.model_dump(), "live": live})
-        return out
+        """Every source and target, and the routes between them."""
+        return routes_state(session)
+
+    @app.put("/api/routes", dependencies=protected)
+    def set_route(body: RouteBody):
+        """Turn a route on or off, or change its mode, privacy or buffers.
+        The copies of that source's future events follow at once (planned writes)."""
+        if body.source not in {s.key for s in cfg.sources}:
+            raise HTTPException(status_code=400, detail="unknown source")
+        if body.target not in {t.key for t in cfg.targets}:
+            raise HTTPException(status_code=400, detail="unknown target")
+        with session_scope(engine) as s:
+            row = s.exec(select(Route).where(Route.source_key == body.source,
+                                             Route.target_key == body.target)).first()
+            row = row or Route(source_key=body.source, target_key=body.target)
+            row.enabled, row.mode, row.default_privacy = body.enabled, body.mode, body.default_privacy
+            row.buffer_before, row.buffer_after = body.buffer_before, body.buffer_after
+            s.add(row)
+            s.flush()
+            planned = decisions.resync(s, settings, cfg, {body.source})
+            state = routes_state(s)
+        _execute()
+        return {**state, "planned": planned, "write_mode": settings.write_mode.value}
 
     @app.get("/api/events", dependencies=protected)
     def events(session: SessionDep,
@@ -243,11 +276,11 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
     def inbox(session: SessionDep):
         """Events that need a decision: new ones, and changed ones that could not auto-update."""
         now = datetime.now(timezone.utc).replace(tzinfo=None)
-        routed = select(Route.source_key).where(Route.enabled == True)  # noqa: E712
+        routed = select(Route.source_key).where(Route.enabled == True, Route.mode == "ask")  # noqa: E712
         q = (select(Event, Decision).join(Decision, Decision.event_key == Event.key)
              .where(col(Decision.state).in_([State.NEW, State.CHANGED]))
              .where(col(Event.removed_at).is_(None), Event.end > now)
-             .where(col(Event.source_key).in_(routed))  # sources with no route need no decision
+             .where(col(Event.source_key).in_(routed))  # only "ask" routes need a decision
              .order_by(col(Event.start)))
         return [event_out(ev, d) for ev, d in session.exec(q).all()]
 
@@ -267,7 +300,7 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
             except KeyError:
                 tname, live = r.target_key, False
             targets.append({
-                "target": r.target_key, "name": tname, "live": live,
+                "target": r.target_key, "name": tname, "live": live, "mode": r.mode,
                 "privacy": eff.privacy, "buffer_before": eff.buffer_before, "buffer_after": eff.buffer_after,
                 "has_copy": copy is not None,
                 "overlaps": [o.describe(settings.tz) for o in decisions.overlaps(session, ev, eff)],

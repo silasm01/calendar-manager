@@ -31,6 +31,7 @@ export interface TargetInfo {
   target: string;
   name: string;
   live: boolean;
+  mode: 'ask' | 'always';
   privacy: Privacy;
   buffer_before: number;
   buffer_after: number;

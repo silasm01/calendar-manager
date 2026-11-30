@@ -5,6 +5,7 @@
   import { ago } from '$lib/format';
   import { loadSources, store, toast } from '$lib/state.svelte';
   import { currentEndpoint, disable, enable, support, type PushInfo } from '$lib/push';
+  import Routes from '$lib/Routes.svelte';
 
   let pushInfo = $state<PushInfo | null>(null);
   let thisDevice = $state<string | null>(null);
@@ -111,6 +112,12 @@
     {:else}
       <p class="small muted">Live. Targets with <code>allow_writes: true</code> get real changes.</p>
     {/if}
+  </section>
+
+  <section class="card">
+    <h3>Routes</h3>
+    <p class="small muted">Which calendar sends copies to which.</p>
+    <Routes />
   </section>
 
   <section class="card">

@@ -149,7 +149,8 @@ def matches(c: Conditions, ev: Event, tz: ZoneInfo) -> bool:
 
 
 def _routed_sources(session: Session) -> set[str]:
-    return set(session.exec(select(Route.source_key).where(Route.enabled == True)).all())  # noqa: E712
+    """Only sources with an "ask" route need decisions."""
+    return decisions.ask_sources(session)
 
 
 def _candidates(session: Session, keys: list[str] | None = None):

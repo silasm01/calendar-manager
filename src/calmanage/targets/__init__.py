@@ -1,29 +1,88 @@
-"""Writes to target calendars, behind a two-lock write guard.
+"""Target calendars: plugins, and the two-lock write guard.
 
 Every change to a target is first stored as a PlannedWrite. A planned
 write is sent only when BOTH locks are open:
   1. CALMANAGE_WRITE_MODE=live
   2. allow_writes: true on that target in config.yaml
 In dry-run mode the planned writes stay in the database, with the exact
-iCalendar text a PUT would send, so you can inspect them. They are never
-sent later, even if you switch to live mode: a write is marked "live" when
-it is planned, not when it is sent.
+payload a write would send, so you can inspect them. They are never sent
+later, even if you switch to live mode: a write is marked "live" when it is
+planned, not when it is sent.
+
+A target kind is a plugin. To add one (for example Outlook), subclass
+TargetWriter in a new module, decorate it with @register("kind"), and
+import the module at the end of this file.
 """
 
 from __future__ import annotations
 
 import logging
-import os
+from abc import ABC, abstractmethod
 from typing import Callable
-from urllib.parse import quote
 
 import httpx
 from sqlmodel import Session, col, select
 
 from ..config import CalendarConfig, Settings, TargetConfig, WriteMode
-from ..models import PlannedWrite, utcnow
+from ..copies import Effective
+from ..models import Event, PlannedWrite, utcnow
 
 log = logging.getLogger(__name__)
+
+_REGISTRY: dict[str, type["TargetWriter"]] = {}
+
+
+def register(kind: str):
+    def deco(cls):
+        _REGISTRY[kind] = cls
+        cls.kind = kind
+        return cls
+    return deco
+
+
+class TargetWriter(ABC):
+    """Writes copies into one target calendar."""
+
+    kind: str = ""
+
+    def __init__(self, target: TargetConfig, settings: Settings, client: httpx.Client):
+        self.target, self.settings, self.client = target, settings, client
+
+    @staticmethod
+    @abstractmethod
+    def render(event: Event, eff: Effective, copy_uid: str) -> tuple[str, str]:
+        """Return (payload text, render hash). Called at planning time, also in dry-run."""
+
+    @abstractmethod
+    def put(self, copy_uid: str, payload: str) -> None:
+        """Create or replace the copy. Raise on failure."""
+
+    @abstractmethod
+    def delete(self, copy_uid: str) -> None:
+        """Delete the copy. A copy that is already gone is not an error."""
+
+    def check(self) -> str:
+        """A read-only check of the settings and access. Return a short text."""
+        return "not checked"
+
+    @classmethod
+    def client_for(cls, target: TargetConfig, settings: Settings) -> httpx.Client:
+        return httpx.Client(timeout=settings.http_timeout_seconds)
+
+
+def writer_class(kind: str) -> type[TargetWriter]:
+    try:
+        return _REGISTRY[kind]
+    except KeyError:
+        raise ValueError(f"no target plugin for kind {kind!r}") from None
+
+
+def known_kinds() -> list[str]:
+    return sorted(_REGISTRY)
+
+
+def render_for(target: TargetConfig, event: Event, eff: Effective, copy_uid: str) -> tuple[str, str]:
+    return writer_class(target.kind).render(event, eff, copy_uid)
 
 
 def is_live(target: TargetConfig, settings: Settings) -> bool:
@@ -60,38 +119,6 @@ def plan_delete(session: Session, settings: Settings, target: TargetConfig, *, e
     return pw
 
 
-class CalDAVWriter:
-    """Writes one .ics resource per copy into a CalDAV collection."""
-
-    def __init__(self, target: TargetConfig, client: httpx.Client):
-        url = target.resolved_url()
-        if not url:
-            raise LookupError(f"target {target.key}: no URL")
-        self.base = url if url.endswith("/") else url + "/"
-        self.client = client
-
-    def _url(self, copy_uid: str) -> str:
-        return self.base + quote(copy_uid, safe="") + ".ics"
-
-    def put(self, copy_uid: str, payload: str) -> None:
-        r = self.client.put(self._url(copy_uid), content=payload.encode("utf-8"),
-                            headers={"Content-Type": "text/calendar; charset=utf-8"})
-        if r.status_code not in (200, 201, 204):
-            raise RuntimeError(f"PUT HTTP {r.status_code}")
-
-    def delete(self, copy_uid: str) -> None:
-        r = self.client.delete(self._url(copy_uid))
-        if r.status_code not in (200, 204, 404, 410):
-            raise RuntimeError(f"DELETE HTTP {r.status_code}")
-
-
-def write_client(target: TargetConfig, timeout: float) -> httpx.Client:
-    auth = None
-    if target.username_env and target.password_env:
-        auth = httpx.BasicAuth(os.environ.get(target.username_env, ""), os.environ.get(target.password_env, ""))
-    return httpx.Client(auth=auth, timeout=timeout)
-
-
 WriteClientFactory = Callable[[TargetConfig], httpx.Client]
 
 
@@ -113,9 +140,14 @@ def execute_pending(session: Session, settings: Settings, cfg: CalendarConfig,
             continue
         if not is_live(target, settings):
             continue  # the second lock was closed after planning
-        factory = client_factory or (lambda t: write_client(t, settings.http_timeout_seconds))
-        with factory(target) as client:
-            writer = CalDAVWriter(target, client)
+        cls = writer_class(target.kind)
+        client = client_factory(target) if client_factory else cls.client_for(target, settings)
+        with client:
+            try:
+                writer = cls(target, settings, client)
+            except Exception as exc:  # noqa: BLE001 - bad settings: mark all, try again next time
+                log.warning("target %s: %s", tkey, exc)
+                continue
             for pw in writes:
                 try:
                     if pw.op == "put":
@@ -129,3 +161,14 @@ def execute_pending(session: Session, settings: Settings, cfg: CalendarConfig,
                     result["failed"] += 1
                 session.add(pw)
     return result
+
+
+def check_target(target: TargetConfig, settings: Settings, client_factory: WriteClientFactory | None = None) -> str:
+    """Read-only check (no event is written)."""
+    cls = writer_class(target.kind)
+    client = client_factory(target) if client_factory else cls.client_for(target, settings)
+    with client:
+        return cls(target, settings, client).check()
+
+
+from . import caldav, google  # noqa: E402,F401  (register built-in plugins)

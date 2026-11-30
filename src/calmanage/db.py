@@ -104,17 +104,18 @@ def seed_from_config(session: Session, cfg: CalendarConfig) -> None:
         session.add(row)
 
     session.flush()
-    existing = {(r.source_key, r.target_key): r for r in session.exec(select(Route)).all()}
-    wanted = set()
-    for r in cfg.routes:
-        k = (r.source, r.target)
-        wanted.add(k)
-        row = existing.get(k) or Route(source_key=r.source, target_key=r.target)
-        row.enabled = r.enabled
-        row.default_privacy = r.default_privacy
-        row.buffer_before, row.buffer_after = r.buffer_before, r.buffer_after
-        session.add(row)
-    for k, row in existing.items():
-        if k not in wanted:
+    # Routes in config.yaml are only the starting point. A pair that the
+    # database already has keeps its settings: you change routes in the app.
+    rows = session.exec(select(Route)).all()
+    existing = {(r.source_key, r.target_key) for r in rows}
+    known_s, known_t = {s.key for s in cfg.sources}, {t.key for t in cfg.targets}
+    for row in rows:  # a source or target that left config.yaml: its routes stop
+        if row.enabled and (row.source_key not in known_s or row.target_key not in known_t):
             row.enabled = False
             session.add(row)
+    for r in cfg.routes:
+        if (r.source, r.target) in existing:
+            continue
+        session.add(Route(source_key=r.source, target_key=r.target, enabled=r.enabled, mode=r.mode,
+                          default_privacy=r.default_privacy, buffer_before=r.buffer_before,
+                          buffer_after=r.buffer_after))

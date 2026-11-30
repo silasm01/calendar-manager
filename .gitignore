@@ -15,3 +15,7 @@ data/
 src/calmanage/static/
 frontend/node_modules/
 frontend/.svelte-kit/
+
+# keys
+secrets/
+*service-account*.json

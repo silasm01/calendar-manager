@@ -9,6 +9,7 @@ services:
       CALMANAGE_DATABASE_URL: sqlite:////data/calmanage.db
     volumes:
       - ./config.yaml:/config/config.yaml:ro
+      - ./secrets:/config/secrets:ro      # google-service-account.json
       - calmanage-data:/data
     # Bound to localhost only. Put Nginx Proxy Manager (with HTTPS) in front.
     ports:
