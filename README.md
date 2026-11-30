@@ -3,7 +3,11 @@
 calmanage shares "busy" time between calendars. You decide for each event
 if it is shared, and how much the other calendar shows.
 
-This is a rewrite of [calendar-manager](https://github.com/silasm01/calendar-manager).
+This is a rewrite of calendar-manager from scratch. The old version is kept
+in the version history: see the tag
+[`v1-legacy`](https://github.com/silasm01/calendar-manager/tree/v1-legacy)
+and the branch
+[`legacy`](https://github.com/silasm01/calendar-manager/tree/legacy).
 
 ## Status: all five phases done
 
