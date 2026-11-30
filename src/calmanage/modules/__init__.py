@@ -120,9 +120,11 @@ def save(session: Session, key: str, *, enabled: bool | None = None, settings: d
     if settings is not None:
         if not raw:
             try:
-                settings = clean(mod.fields, settings)
+                cleaned = clean(mod.fields, settings)
             except OptionError as exc:
                 raise ValueError(str(exc)) from None
+            # keep what the module stores itself (keys that are not fields)
+            settings = {**json.loads(row.settings or "{}"), **cleaned}
         row.settings = json.dumps(settings, sort_keys=True)
     row.updated_at = utcnow()
     session.add(row)

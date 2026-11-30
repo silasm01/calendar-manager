@@ -5,6 +5,7 @@
   import { api, ek, type Conditions, type EventDetail, type Rule, type RuleLogEntry } from '$lib/api';
   import { ago } from '$lib/format';
   import RuleEditor from '$lib/RuleEditor.svelte';
+  import Suggestions from '$lib/Suggestions.svelte';
   import { savedMessage, store, toast } from '$lib/state.svelte';
 
   let list = $state<Rule[]>([]);
@@ -77,6 +78,7 @@
     <button class="btn primary small" onclick={() => { draft = null; editing = null; }}>+ New rule</button>
   </header>
   <p class="small muted">Rules run first, top to bottom. The first rule that matches decides. If no rule matches, the event goes to the inbox.</p>
+  {#if store.me?.modules?.some((m) => m.key === 'suggestions')}<Suggestions onmade={load} />{/if}
 
   {#each list as r, i (r.id)}
     <article class="card rule" class:off={!r.enabled}>
