@@ -17,7 +17,7 @@ This is a rewrite of [calendar-manager](https://github.com/silasm01/calendar-man
 | Share or skip one event or a whole series; privacy level; buffers | |
 | Changed events update their copy automatically, unless the new time overlaps a shared event or a protected source (work) | |
 | Deleted events get their copy deleted | |
-| Login (one user), API token, read-only import from the old app | |
+| Login (one user), API token | |
 | Installable app (PWA) with offline start; Web Push with Share/Skip buttons, summaries and quiet hours | |
 | Rules: share, skip or "ask me" by calendar, title words, all-day, repeats, free/busy, weekday, time of day and length; first match wins; preview, log and undo | |
 
@@ -36,9 +36,6 @@ calmanage cannot change a calendar by accident:
 4. A write planned in dry-run mode is never sent later, also not after you
    switch to live mode. To go live, open both locks and run
    `calmanage replan`: this plans a new write for every shared event.
-
-The legacy import reads the old blocked calendars with `GET` only, and
-opens the old SQLite file read-only.
 
 ## Set up
 
@@ -68,20 +65,6 @@ curl http://127.0.0.1:8000/health
 
 Put it behind your reverse proxy with HTTPS. The session cookie is marked
 `Secure` when the proxy sends `X-Forwarded-Proto: https`.
-
-### Import decisions from the old app (read-only)
-
-Set `LEGACY_FAMILY_BLOCKED_URL` and `LEGACY_RONJA_BLOCKED_URL` in `.env`,
-copy the old `calmanage.db` next to the project, then:
-
-```sh
-calmanage sync
-calmanage import-legacy --old-db old-calmanage.db
-```
-
-The import marks events as shared, changed or skipped, and copies the
-old buffers and privacy flags. It does not overwrite decisions you made in
-the new app.
 
 ## Configuration
 
@@ -206,17 +189,17 @@ Safety:
 `GET /status` on the scraper shows the last try, the last success and the
 last error. `POST /run` starts a scrape now.
 
-## Moving from the old app
+## Going live
 
-1. Run the new app next to the old one, in dry-run mode (the default).
-2. `calmanage sync`, then `calmanage import-legacy --old-db old.db` to copy
-   your old decisions.
-3. Check the inbox, the rules and `calmanage planned --payload`.
-4. The old app wrote copies with the event UID as the file name; the new
-   app uses its own UIDs. Before you go live, remove the old copies from
-   the blocked calendars (and the old "Arbejde" events, if you route work
-   shifts there), or you get each event twice.
-5. Stop the old app, open both write locks, and run `calmanage replan`.
+1. Run the app in dry-run mode (the default) and check the inbox, the
+   rules and `calmanage planned --payload`.
+2. Give the app its own Radicale user with write access to the target
+   calendars only, and set `RADICALE_USERNAME` and `RADICALE_PASSWORD`.
+   Turn off anonymous writes in Radicale.
+3. Empty the target calendars if they hold copies from another tool.
+4. Open both write locks: `CALMANAGE_WRITE_MODE=live` and
+   `allow_writes: true` on each target. Restart the app.
+5. Run `calmanage replan`. It writes a copy of every shared event.
 
 ## How events are stored
 

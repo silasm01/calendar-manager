@@ -98,23 +98,6 @@ def cmd_events(args) -> int:
     return 0
 
 
-def cmd_import_legacy(args) -> int:
-    from .db import session_scope
-    from .http import read_only_client
-    from .legacy import import_legacy
-    settings, cfg = _setup(args)
-    engine = _engine(settings, cfg)
-    with read_only_client(settings.http_timeout_seconds) as client, session_scope(engine) as s:
-        rep = import_legacy(s, cfg, settings, client, Path(args.old_db) if args.old_db else None)
-    print(f"blocked calendars read: {rep.blocked_uids}")
-    print(f"shared={rep.shared} changed={rep.changed} skipped={rep.skipped} "
-          f"buffers={rep.buffers} privacy={rep.privacy}")
-    for e in rep.errors:
-        print(f"error: {e}")
-    print("Nothing was written to any calendar.")
-    return 1 if rep.errors else 0
-
-
 def cmd_set_password(args) -> int:
     import getpass
 
@@ -197,10 +180,6 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--source")
     sp.add_argument("--limit", type=int, default=200)
     sp.set_defaults(fn=cmd_events)
-
-    sp = sub.add_parser("import-legacy", help="read decisions from the old app (read-only)")
-    sp.add_argument("--old-db", help="path to the old calmanage.db (opened read-only)")
-    sp.set_defaults(fn=cmd_import_legacy)
 
     sp = sub.add_parser("set-password", help="set the login password")
     sp.add_argument("--stdin", action="store_true", help="read the password from stdin")

@@ -52,7 +52,6 @@ class Source(SQLModel, table=True):
     kind: str
     color: str
     enabled: bool = True
-    legacy_name: Optional[str] = None
     protect: bool = False   # its events block auto-updates (for example work shifts)
 
 
@@ -113,7 +112,7 @@ class Decision(SQLModel, table=True):
     shared_hash: Optional[str] = None    # content hash of the copy that was shared
     state_before_removal: Optional[State] = None
     decided_at: Optional[datetime] = ts(default=None)
-    decided_by: Optional[str] = None     # web | push | rule | auto-update | legacy-import
+    decided_by: Optional[str] = None     # web | push | rule:<id> | auto-update | undo
     conflict: Optional[str] = None       # why an auto-update did not happen
     note: str = ""
     updated_at: datetime = ts(default_factory=utcnow)

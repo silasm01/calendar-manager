@@ -62,8 +62,8 @@ def cfg(monkeypatch) -> CalendarConfig:
     monkeypatch.setenv("T_FAMILY_BLOCKED", FAMILY_BLOCKED_URL)
     return CalendarConfig.model_validate({
         "sources": [
-            {"key": "family", "name": "Family", "url": FAMILY_URL, "legacy_name": "family"},
-            {"key": "ronja", "name": "Ronja", "url": RONJA_URL, "legacy_name": "Ronja"},
+            {"key": "family", "name": "Family", "url": FAMILY_URL},
+            {"key": "ronja", "name": "Ronja", "url": RONJA_URL},
         ],
         "targets": [
             {"key": "ronja-blocked", "name": "Ronja blocked", "url_env": "T_RONJA_BLOCKED"},

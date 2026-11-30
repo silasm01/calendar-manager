@@ -1,7 +1,7 @@
 """HTTP client used for all reads.
 
 The client refuses every method that can change data on a server, so a bug
-in a source plugin or in the legacy import cannot write to a calendar.
+in a source plugin cannot write to a calendar.
 Writes to targets go only through calmanage.targets, behind the write guard.
 """
 

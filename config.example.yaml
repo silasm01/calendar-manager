@@ -8,14 +8,12 @@ sources:
     kind: ics
     url_env: FAMILY_ICS_URL
     color: "#0B7A84"
-    legacy_name: family        # source name in the old calendar-manager
 
   - key: ronja
     name: Ronja
     kind: ics
     url_env: RONJA_ICS_URL
     color: "#7444C0"
-    legacy_name: Ronja
 
   # Work shifts from the scraper container (see docker-compose.yml).
   # protect: true means these events need no decision, and other events
@@ -31,7 +29,7 @@ targets:
   - key: family-blocked
     name: Family – blocked
     kind: caldav
-    url_env: LEGACY_FAMILY_BLOCKED_URL
+    url_env: FAMILY_BLOCKED_URL
     username_env: RADICALE_USERNAME
     password_env: RADICALE_PASSWORD
     allow_writes: false        # second lock; see CALMANAGE_WRITE_MODE
@@ -39,7 +37,7 @@ targets:
   - key: ronja-blocked
     name: Ronja – blocked
     kind: caldav
-    url_env: LEGACY_RONJA_BLOCKED_URL
+    url_env: RONJA_BLOCKED_URL
     username_env: RADICALE_USERNAME
     password_env: RADICALE_PASSWORD
     allow_writes: false

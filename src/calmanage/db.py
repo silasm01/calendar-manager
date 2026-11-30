@@ -48,9 +48,22 @@ def init_db(engine) -> None:
             "Delete it and run 'calmanage sync' again (no calendar data is lost)."
         )
     cfg = _alembic_config(engine)
-    with engine.begin() as connection:
+    sqlite = engine.url.get_backend_name() == "sqlite"
+    with engine.connect() as connection:
+        if sqlite:
+            # SQLite rebuilds a table to change it. That is not possible while
+            # foreign keys are checked, so check them after the migration.
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connection.commit()
         cfg.attributes["connection"] = connection
-        command.upgrade(cfg, "head")
+        with connection.begin():
+            command.upgrade(cfg, "head")
+        if sqlite:
+            bad = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+            connection.commit()
+            if bad:
+                raise RuntimeError(f"database migration left broken links: {bad[:5]}")
 
 
 @contextmanager
@@ -77,7 +90,7 @@ def seed_from_config(session: Session, cfg: CalendarConfig) -> None:
     for s in cfg.sources:
         row = session.get(Source, s.key) or Source(key=s.key, name=s.name, kind=s.kind, color=s.color)
         row.name, row.kind, row.color = s.name, s.kind, s.color
-        row.enabled, row.legacy_name, row.protect = s.enabled, s.legacy_name, s.protect
+        row.enabled, row.protect = s.enabled, s.protect
         session.add(row)
         seen_sources.add(s.key)
     for row in session.exec(select(Source)).all():

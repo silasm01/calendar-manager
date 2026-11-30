@@ -61,7 +61,6 @@ class SourceConfig(BaseModel):
     url_env: str | None = None
     color: str = "#5C616A"
     enabled: bool = True
-    legacy_name: str | None = None  # name in the old calendar-manager
     protect: bool = False           # its events block auto-updates (for example work shifts)
 
     @model_validator(mode="after")
