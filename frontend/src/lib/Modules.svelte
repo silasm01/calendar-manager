@@ -4,6 +4,7 @@
   import { loadMe, toast } from './state.svelte';
   import PluginForm from './PluginForm.svelte';
   import SameSystemPanel from './SameSystemPanel.svelte';
+  import HassPanel from './HassPanel.svelte';
 
   let { onchange }: { onchange?: () => void } = $props();
   let mods = $state<ModuleInfo[]>([]);
@@ -44,6 +45,7 @@
         <div class="row wrap">{#each m.nav as n}<a class="btn small" href={n.path}>Open {n.label}</a>{/each}</div>
       {/if}
       {#if m.key === 'samesystem'}<SameSystemPanel />{/if}
+      {#if m.key === 'hass'}<HassPanel />{/if}
       {#if m.fields.length}
         <div class="form">
           <PluginForm fields={m.fields} bind:values={m.settings} />
