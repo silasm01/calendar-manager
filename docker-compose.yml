@@ -10,15 +10,19 @@ services:
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       - ./secrets:/config/secrets:ro      # google-service-account.json
-      - calmanage-data:/data
+      - calmanage-data:/data              # database, secret.key, backups/
+      # To keep backups on the host too: mount a folder and set CALMANAGE_BACKUP_DIR=/backups
+      # - ./backups:/backups
     # Bound to localhost only. Put Nginx Proxy Manager (with HTTPS) in front.
     ports:
       - "127.0.0.1:8000:8000"
 
   # Reads your work schedule from SameSystem and serves it as an iCalendar
-  # file to the app (source "work" in config.yaml). It never writes to a
-  # calendar. Remove this service if you do not use SameSystem.
+  # file to the app (module "SameSystem shifts"). It never writes to a
+  # calendar. It runs only with the "samesystem" profile: put
+  # COMPOSE_PROFILES=samesystem in .env, or use --profile samesystem.
   scraper:
+    profiles: ["samesystem"]
     build: ./scraper
     container_name: calmanage-scraper
     restart: unless-stopped

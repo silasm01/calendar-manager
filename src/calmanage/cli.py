@@ -202,6 +202,24 @@ def cmd_replan(args) -> int:
     return 0
 
 
+def cmd_backup(args) -> int:
+    from . import backup
+    settings, cfg = _setup(args)
+    _engine(settings, cfg)
+    try:
+        if args.list:
+            for b in backup.list_backups(settings):
+                print(f"{b.name}  {b.size / 1024:.0f} KB")
+            return 0
+        b = backup.make_backup(settings)
+    except backup.BackupError as exc:
+        print(exc)
+        return 1
+    print(f"backup made: {backup.backup_dir(settings) / b.name} ({b.size / 1024:.0f} KB)")
+    print("The secret key is not in the backup. Keep secret.key or CALMANAGE_SECRET_KEY safe.")
+    return 0
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
@@ -241,6 +259,10 @@ def main(argv: list[str] | None = None) -> int:
     sp.set_defaults(fn=cmd_planned)
 
     sub.add_parser("replan", help="plan a PUT for every shared event (after going live)").set_defaults(fn=cmd_replan)
+
+    sp = sub.add_parser("backup", help="make a database backup now (or --list them)")
+    sp.add_argument("--list", action="store_true")
+    sp.set_defaults(fn=cmd_backup)
 
     sp = sub.add_parser("serve", help="run the API and the background sync")
     sp.add_argument("--host", default="127.0.0.1")

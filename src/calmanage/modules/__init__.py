@@ -60,6 +60,10 @@ class Module:
     def after_sync(self, ctx: "Ctx", session: Session) -> None:
         pass
 
+    def problems(self, ctx: "Ctx", session: Session, now) -> list:
+        """Problems to show and push (calmanage.problems.Problem)."""
+        return []
+
     def describe(self, session: Session) -> dict:
         return {"key": self.key, "name": self.name, "description": self.description,
                 "enabled": is_enabled(session, self.key), "nav": self.nav, "trial": self.trial,

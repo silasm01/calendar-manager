@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
+from datetime import timedelta
 from typing import Callable
 
 import httpx
+from sqlalchemy import and_, or_
 from sqlmodel import Session, col, select
 
 from ..config import CalendarConfig, Settings, TargetConfig, WriteMode
@@ -31,6 +33,8 @@ from ..models import Event, PlannedWrite, utcnow
 log = logging.getLogger(__name__)
 
 _REGISTRY: dict[str, type["TargetWriter"]] = {}
+
+RETRY_HOURS = 24
 
 
 def register(kind: str):
@@ -106,7 +110,7 @@ def is_live(target: TargetConfig, settings: Settings) -> bool:
 def _supersede(session: Session, target_key: str, copy_uid: str) -> None:
     older = session.exec(select(PlannedWrite).where(
         PlannedWrite.target_key == target_key, PlannedWrite.copy_uid == copy_uid,
-        PlannedWrite.status == "planned")).all()
+        col(PlannedWrite.status).in_(["planned", "failed"]))).all()
     for pw in older:
         pw.status = "superseded"
         session.add(pw)
@@ -142,8 +146,13 @@ def execute_pending(session: Session, settings: Settings, cfg: CalendarConfig,
     result = {"sent": 0, "failed": 0}
     if settings.write_mode != WriteMode.LIVE:
         return result
+    # Failed writes are tried again at each sync for RETRY_HOURS; then they stay failed.
+    retry_from = utcnow() - timedelta(hours=RETRY_HOURS)
     pending = session.exec(select(PlannedWrite).where(
-        PlannedWrite.status == "planned", PlannedWrite.mode == "live").order_by(col(PlannedWrite.id))).all()
+        PlannedWrite.mode == "live",
+        or_(PlannedWrite.status == "planned",
+            and_(PlannedWrite.status == "failed", col(PlannedWrite.created_at) > retry_from)))
+        .order_by(col(PlannedWrite.id))).all()
     by_target: dict[str, list[PlannedWrite]] = {}
     for pw in pending:
         by_target.setdefault(pw.target_key, []).append(pw)

@@ -4,7 +4,8 @@ After each sync the app tells you about:
 - new events that no rule decided (one push per event or series, with
   "Share" and "Skip" buttons),
 - changed events that could not update because of an overlap,
-- a calendar that failed to sync 3 times in a row.
+- problems (calmanage.problems): a calendar that failed to sync 3 times in
+  a row, failed writes, a failed backup, module checks.
 
 If more than `summary_over` items arrive at once, you get one summary push.
 During quiet hours the items wait and come as one summary when quiet
@@ -36,7 +37,6 @@ from .models import AppMeta, Decision, Event, PushNotice, PushSubscription, Rout
 
 log = logging.getLogger(__name__)
 
-FAIL_LIMIT = 3          # failed syncs in a row before we tell you
 TOKEN_DAYS = 14
 
 
@@ -277,17 +277,11 @@ def collect(session: Session, settings: Settings, now: datetime) -> list[Item]:
                               [{"action": "share", "title": "Update copy"}, {"action": "skip", "title": "Remove"}],
                               token))
 
-    # Calendars that failed FAIL_LIMIT times in a row.
-    for key, name in names.items():
-        last = session.exec(select(SyncRun).where(SyncRun.source_key == key)
-                            .order_by(col(SyncRun.id).desc()).limit(FAIL_LIMIT)).all()
-        if len(last) == FAIL_LIMIT and not any(r.ok for r in last):
-            ok_before = session.exec(select(SyncRun).where(SyncRun.source_key == key, SyncRun.ok == True)  # noqa: E712
-                                     .order_by(col(SyncRun.id).desc())).first()
-            dedupe = f"sync-failed|{key}|{ok_before.id if ok_before else 0}"
-            if dedupe not in told:
-                items.append(Item(dedupe, "sync-failed", None, f"Sync failed: {name}",
-                                  f"{FAIL_LIMIT} failed syncs in a row. {last[0].error[:120]}", [], None))
+    # Problems: failing syncs, failed writes, backups, module checks.
+    from .problems import find
+    for pr in find(session, now):
+        if pr.key not in told:
+            items.append(Item(pr.key, "problem", None, pr.title, pr.detail[:200], [], None))
     return items
 
 
@@ -345,7 +339,7 @@ def notify(session: Session, settings: Settings, now: datetime | None = None,
     if len(still) or total > prefs.summary_over:
         title = "Good morning" if still else "CalManage"
         body = f"{total} {'event needs' if total == 1 else 'events need'} a decision"
-        failed = [it for it in fresh if it.kind == "sync-failed"]
+        failed = [it for it in fresh if it.kind == "problem"]
         if failed:
             body += " · " + "; ".join(it.title for it in failed)
         rep.sent += send_all(session, {"title": title, "body": body, "tag": "summary", "url": "/",

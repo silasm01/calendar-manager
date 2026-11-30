@@ -23,6 +23,10 @@ class Ctx:
     write_client_factory: Any = None
     push_sender: Any = None
 
+    def __post_init__(self) -> None:
+        global _current
+        _current = self
+
     def session(self) -> Session:
         return Session(self.engine)
 
@@ -39,3 +43,11 @@ class Ctx:
                 if not modules.is_enabled(s, key):
                     raise HTTPException(status_code=404, detail=f"module {key} is off")
         return Depends(dep)
+
+
+_current: "Ctx | None" = None
+
+
+def current() -> "Ctx | None":
+    """The context of the running app or command (for code that is not given one)."""
+    return _current

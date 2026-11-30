@@ -8,6 +8,7 @@
   import Routes from '$lib/Routes.svelte';
   import Calendars from '$lib/Calendars.svelte';
   import Modules from '$lib/Modules.svelte';
+  import Backups from '$lib/Backups.svelte';
 
   let routesVersion = $state(0);
 
@@ -176,6 +177,11 @@
     <h3>Modules</h3>
     <p class="small muted">Extra features. Turn on only the ones you use.</p>
     <Modules onchange={() => routesVersion++} />
+  </section>
+
+  <section class="card">
+    <h3>Backups</h3>
+    <Backups />
   </section>
 
   <section class="card">

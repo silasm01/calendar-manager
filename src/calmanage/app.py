@@ -158,7 +158,14 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
               write_client_factory=write_client_factory, push_sender=push_sender)
 
     def core_jobs() -> list:
-        return []
+        from . import backup
+        from .modules import Job
+        try:
+            backup.db_path(settings)
+        except backup.BackupError:
+            return []
+        return [Job("backup", lambda: backup.run_nightly(engine, settings), "cron",
+                    {"hour": 3, "minute": 30, "timezone": settings.timezone})]
 
     def cookie_secure(request: Request) -> bool:
         if settings.cookie_secure == "always":
@@ -191,8 +198,14 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
     # ---------- public ----------
 
     @app.get("/health")
-    def health():
-        return {"ok": True, "version": __version__, "write_mode": settings.write_mode.value}
+    def health(strict: bool = False):
+        """For monitors. ?strict=1 answers 503 while there are problems (no details: no login here)."""
+        from . import problems
+        with Session(engine) as s:
+            n = len(problems.find(s, ctx=ctx))
+        body = {"ok": n == 0 or not strict, "version": __version__, "write_mode": settings.write_mode.value,
+                "problems": n}
+        return JSONResponse(body, status_code=503 if (strict and n) else 200)
 
     @app.get("/api/me")
     def me(request: Request, session: SessionDep):
@@ -540,8 +553,9 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
 
     # ---------- calendars, modules ----------
 
-    from .routers import calendars as calendars_router
+    from .routers import calendars as calendars_router, system as system_router
     app.include_router(calendars_router.router(ctx))
+    app.include_router(system_router.router(ctx))
     for mod in modules.all_modules():
         mod_router = mod.router(ctx)
         if mod_router is not None:

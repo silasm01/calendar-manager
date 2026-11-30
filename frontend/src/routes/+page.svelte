@@ -17,7 +17,11 @@
   let open = $state<string | null>(null);
   let working = $state<string | null>(null);
 
+  type Problem = { key: string; kind: string; title: string; detail: string; link: string };
+  let problems = $state<Problem[]>([]);
+
   async function load() {
+    api<Problem[]>('/api/problems').then((p) => (problems = p)).catch(() => {});
     try {
       events = await api<EventItem[]>('/api/inbox');
     } catch (e) {
@@ -119,9 +123,13 @@
     <p class="muted small">
       {#if loading}Loading…{:else if events.length === 0}Nothing needs a decision.{:else}{events.length} {events.length === 1 ? 'event needs' : 'events need'} a decision{/if}
     </p>
-    {#if failing.length}
-      <div class="banner"><Icon name="warn" size={16} /><span>Sync failed for {failing.map((s) => s.name).join(', ')}. See Settings.</span></div>
-    {/if}
+    {#each problems as pr (pr.key)}
+      <a class="banner" href={pr.link}><Icon name="warn" size={16} /><span><strong>{pr.title}</strong>{pr.detail ? ` · ${pr.detail}` : ''}</span></a>
+    {:else}
+      {#if failing.length}
+        <div class="banner"><Icon name="warn" size={16} /><span>Sync failed for {failing.map((s) => s.name).join(', ')}. See Settings.</span></div>
+      {/if}
+    {/each}
     {#if store.sources.length > 1}
       <div class="chips" role="group" aria-label="Filter by calendar">
         <button class:on={!filter} onclick={() => (filter = null)}>All {events.length}</button>
