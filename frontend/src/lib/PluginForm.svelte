@@ -20,12 +20,12 @@
       onchange={(e) => (values[f.name] = (e.currentTarget as HTMLInputElement).checked)} /> {f.label}</label>
     {#if f.help}<div class="tiny">{f.help}</div>{/if}
   {:else if f.secret && isSet(values[f.name]) && !changing[f.name]}
-    <div class="field"><span>{f.label}{f.required ? '' : ' (optional)'}</span>
+    <div class="field"><span>{f.label}{f.required || (f.default !== null && f.default !== undefined) ? '' : ' (optional)'}</span>
       <div class="row"><span class="pill ok">stored</span>
         <button type="button" class="btn small" onclick={() => { changing[f.name] = true; values[f.name] = ''; }}>Change</button></div>
       {#if f.help}<span class="help">{f.help}</span>{/if}</div>
   {:else}
-    <label class="field"><span>{f.label}{f.required ? '' : ' (optional)'}</span>
+    <label class="field"><span>{f.label}{f.required || (f.default !== null && f.default !== undefined) ? '' : ' (optional)'}</span>
       {#if f.kind === 'select'}
         <select value={values[f.name] ?? ''} onchange={(e) => (values[f.name] = (e.currentTarget as HTMLSelectElement).value)}>
           {#each f.options as o}<option value={o.value}>{o.label}</option>{/each}

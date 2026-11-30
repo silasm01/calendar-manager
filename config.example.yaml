@@ -1,4 +1,7 @@
-# calmanage settings. Copy to config.yaml.
+# calmanage starting point. Copy to config.yaml (optional).
+# The app fills an empty database from this file ONCE. After that you set up
+# sources, targets and routes in the app (Settings → Calendars, Routes), and
+# changes here do nothing.
 # Secrets (feed URLs, passwords) are never written here. Use *_env to name
 # the environment variable that holds the value.
 

@@ -157,7 +157,7 @@
           <div class="grow">
             <div class="small"><strong>{dlong.format(new Date(s.start))}</strong> · {tfmt.format(new Date(s.start))}–{tfmt.format(new Date(s.end))}
               {#if !s.done}<span class="pill">planned</span>{/if}</div>
-            <div class="tiny">{hm(s.paid)} paid{s.break ? ` · ${hm(s.break)} break` : ''}{#each s.bonuses as b} · {b.name} {hm(b.minutes)}{/each}</div>
+            <div class="tiny">{[`${hm(s.paid)} paid`, s.break ? `${hm(s.break)} break` : '', ...s.bonuses.map((b) => `${b.name} ${hm(b.minutes)}`)].filter(Boolean).join(' · ')}</div>
           </div>
           {#if sm.rate}<div class="small amt">{money(s.pay)}</div>{/if}
         </div>

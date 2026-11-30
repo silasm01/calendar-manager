@@ -150,9 +150,14 @@ def refresh(cfg: CalendarConfig, engine, settings: Settings | None) -> CalendarC
 # ---------- changes from the app ----------
 
 def _merge_options(specs: list[F.FieldSpec], old: dict, given: dict) -> dict:
-    """A secret that the UI sends back as {"set": true} (or leaves out) keeps its stored value."""
+    """A secret that the UI sends back as {"set": true} keeps its stored value.
+    A field that is left out keeps its stored value too."""
     merged = {}
     for f in specs:
+        if f.name not in given:
+            if f.name in old:
+                merged[f.name] = old[f.name]
+            continue
         v = given.get(f.name)
         if f.secret and (v is None or isinstance(v, dict)):
             if f.name in old:

@@ -69,6 +69,12 @@ def test_add_test_change_and_delete_a_source_in_the_app(settings, cfg, server):
         assert made["options"]["url"] == {"set": True}       # never sent back
         assert made["last_sync"]["ok"] and made["last_sync"]["new"] >= 9
         # change the name; the secret comes back as {"set": true} and is kept
+        # test the saved source: the stored secret comes back as {"set": true} and is used
+        again = c.post("/api/config/sources/test", json={**made, "name": "Extra"}, headers=H).json()
+        assert again["ok"] and again["count"] >= 9
+        tt = c.post("/api/config/targets/test", json={"key": "ronja-blocked", "name": "R", "options": {}},
+                    headers=H)
+        assert tt.status_code == 200
         ch = c.put("/api/config/sources/extra", json={**made, "name": "Extra 2"}, headers=H).json()
         assert ch["name"] == "Extra 2"
         assert app.state.cfg.source("extra").resolved_url() == NEW_URL

@@ -124,12 +124,12 @@ def router(ctx: Ctx) -> APIRouter:
                     data["key"] = "preview"
                 row = store.save_source(s, settings, data, body.key if existing else None)
                 opts = store.load_options(row, settings)
+                conf = SourceConfig.model_construct(key=row.key or "test", name=row.name, kind=row.kind,
+                                                    color=row.color, enabled=True, protect=False, options=opts)
             except store.StoreError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from None
             finally:
-                s.rollback()
-        conf = SourceConfig.model_construct(key=row.key or "test", name=row.name, kind=row.kind,
-                                            color=row.color, enabled=True, protect=False, options=opts)
+                s.rollback()  # a test never saves
         plugin = plugin_for(conf, settings)
         now = datetime.now(timezone.utc)
         factory = ctx.client_factory or (lambda: read_only_client(settings.http_timeout_seconds))
@@ -209,12 +209,12 @@ def router(ctx: Ctx) -> APIRouter:
                     data["key"] = "preview"
                 row = store.save_target(s, settings, data, body.key if existing else None)
                 opts = store.load_options(row, settings)
+                conf = TargetConfig.model_construct(key=row.key or "test", name=row.name, kind=row.kind,
+                                                    allow_writes=False, options=opts)
             except store.StoreError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from None
             finally:
-                s.rollback()
-        conf = TargetConfig.model_construct(key=row.key or "test", name=row.name, kind=row.kind,
-                                            allow_writes=False, options=opts)
+                s.rollback()  # a test never saves
         try:
             text = check_target(conf, settings, ctx.write_client_factory)
         except Exception as exc:  # noqa: BLE001

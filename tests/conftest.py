@@ -53,7 +53,7 @@ def server() -> FakeServer:
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(database_url=f"sqlite:///{tmp_path / 'test.db'}", config=tmp_path / "none.yaml",
-                    timezone="Europe/Copenhagen", sync_window_days=90)
+                    timezone="Europe/Copenhagen", sync_window_days=90, sync_lookback_days=0)
 
 
 @pytest.fixture

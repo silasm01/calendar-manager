@@ -9,23 +9,21 @@ in the version history: see the tag
 and the branch
 [`legacy`](https://github.com/silasm01/calendar-manager/tree/legacy).
 
-## Status: all five phases done
+## What it does
 
-| Works now | Comes later |
+| Core | Modules (turn on in Settings → Modules) |
 | --- | --- |
-| ICS sources (for example Google Calendar secret addresses) | |
-| Recurring events, moved and deleted occurrences, all-day events | |
-| Background sync every 10 minutes | |
-| Work shifts from SameSystem (scraper container) | |
-| Web UI: inbox, event details, week view, settings | |
-| Share or skip one event or a whole series; privacy level; buffers | |
-| Changed events update their copy automatically, unless the new time overlaps a shared event or a protected source (work) | |
-| Deleted events get their copy deleted | |
-| Login (one user), API token | |
-| Targets as plugins: Google Calendar (service account) and CalDAV (for example Radicale) | |
-| Routes set in the app: Off / Ask me / Always per source and target, with privacy and buffers | |
-| Installable app (PWA) with offline start; Web Push with Share/Skip buttons, summaries and quiet hours | |
-| Rules: share, skip or "ask me" by calendar, title words, all-day, repeats, free/busy, weekday, time of day and length; first match wins; preview, log and undo | |
+| Sources: iCal addresses, Google calendars shared with the app, SameSystem shifts (module) | **SameSystem shifts**: the scraper container, its status and "Scrape now" |
+| Targets: Google calendars (service account), CalDAV (for example Radicale) | **Work hours & pay**: hours and pay per pay period, breaks and bonuses |
+| Sources, targets and routes set up in the app; secrets stored encrypted | **Who is busy**: all calendars side by side, and when everyone is free |
+| Recurring, moved and deleted occurrences, all-day events | **Rule suggestions** (trial): a rule when you decide the same way many times |
+| Inbox, event details, week view; share or skip one event or a series | |
+| Changed events update their copy, unless the new time overlaps something | |
+| Rules with preview, log and undo | |
+| Installable app (PWA); Web Push with Share / Skip / Later; quiet hours; daily summary | |
+| "Decide later": put an event off for 3 hours, until tomorrow or next week | |
+| Problems (failing syncs, failed writes, backups) in the inbox, as a push, and in `/health` | |
+| Nightly database backup | |
 
 ## Write safety
 
@@ -37,7 +35,8 @@ calmanage cannot change a calendar by accident:
    with the exact iCalendar text. You can see them on the Settings page or
    with `calmanage planned --payload`.
 3. A planned write is sent only when **both** locks are open:
-   `CALMANAGE_WRITE_MODE=live` **and** `allow_writes: true` on the target.
+   `CALMANAGE_WRITE_MODE=live` **and** "Allow writes" on the target
+   (Settings → Calendars, or `allow_writes: true` in `config.yaml`).
    The default is `dry-run` and `allow_writes: false`.
 4. A write planned in dry-run mode is never sent later, also not after you
    switch to live mode. To go live, open both locks and run
@@ -46,8 +45,8 @@ calmanage cannot change a calendar by accident:
 ## Set up
 
 ```sh
-cp .env.example .env              # fill in the feed URLs
-cp config.example.yaml config.yaml
+cp .env.example .env              # fill in the settings
+cp config.example.yaml config.yaml   # optional: fills an empty database
 pip install -e ".[dev]"
 (cd frontend && npm ci && npm run build)   # builds the web UI into the package
 calmanage set-password            # the login password
@@ -74,38 +73,89 @@ Put it behind your reverse proxy with HTTPS. The session cookie is marked
 
 ## Configuration
 
-`config.yaml` holds sources, targets and routes. Secrets are never in this
-file: `url_env` names the environment variable with the URL.
+Sources, targets and routes live in the database. You set them up in the
+app: **Settings → Calendars** (add, change, test, delete) and **Settings →
+Routes**. `config.yaml` is optional: when the database has no source or
+target yet, the app fills it from that file once. After that, changes in
+`config.yaml` do nothing; change them in the app.
+
+Secrets that you enter in the app (an iCal address, a password) are stored
+encrypted. The key is `secret.key` next to the database, or
+`CALMANAGE_SECRET_KEY`. Any value can also be `$env:NAME`: then the app
+reads it from that environment variable each time (for example
+`$env:FAMILY_ICS_URL` from `.env`).
 
 A **route** says which source sends copies to which target. You can add
 more sources and routes at any time; nothing is fixed to two calendars.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `CALMANAGE_CONFIG` | `config.yaml` | Path to the config file |
+| `CALMANAGE_CONFIG` | `config.yaml` | Optional file that fills an empty database |
 | `CALMANAGE_DATABASE_URL` | `sqlite:///calmanage.db` | Database |
 | `CALMANAGE_TIMEZONE` | `Europe/Copenhagen` | Zone for all-day events and floating times |
 | `CALMANAGE_SYNC_INTERVAL_MINUTES` | `10` | Time between syncs |
 | `CALMANAGE_SYNC_WINDOW_DAYS` | `90` | How far ahead to sync |
+| `CALMANAGE_SYNC_LOOKBACK_DAYS` | `35` | Also read this far back. Past events are only stored (for Work hours & pay) |
 | `CALMANAGE_WRITE_MODE` | `dry-run` | `dry-run` or `live` (see Write safety) |
+| `CALMANAGE_SECRET_KEY` | empty | Key for stored secrets (empty: `secret.key` file) |
+| `CALMANAGE_BACKUP_DIR` | `backups/` next to the database | Where backups go |
+| `CALMANAGE_BACKUP_KEEP_DAYS` | `14` | Days to keep backups (the newest 3 always stay) |
+| `CALMANAGE_GOOGLE_CREDENTIALS` | empty | Service account key file for Google sources and targets |
 | `CALMANAGE_API_TOKEN` | empty | Optional token for scripts: `Authorization: Bearer <token>` |
 | `CALMANAGE_AUTH` | `required` | `disabled` only for local development |
 | `CALMANAGE_COOKIE_SECURE` | `auto` | `auto`, `always` or `never` |
 
-A source with `protect: true` (for example work shifts) needs no decision.
-Its events stop automatic updates of other events that move onto them.
+A **protected** source (for example work shifts) needs no decision. Its
+events stop automatic updates of other events that move onto them.
+
+## Modules
+
+A module is an optional feature. Turn it on or off in **Settings →
+Modules**. A module that is off has no menu item, its API answers 404, its
+background jobs do nothing, and the source types it gives are not synced.
+To add one: a class in `src/calmanage/modules/` that subclasses `Module`,
+marked with `@register` (see the docstring in `modules/__init__.py`).
+
+- **SameSystem shifts**: the source type "SameSystem shifts" (reads the
+  scraper container), the scraper status, "Scrape now", and a warning when
+  the shifts are older than a number of hours.
+- **Work hours & pay**: hours and estimated pay per pay period from your
+  work calendars. Settings: hourly rate, the first day of a pay period,
+  unpaid breaks (for example 30 minutes on shifts of 6 hours or more), and
+  bonuses in kr per hour by weekday and time (for example +28.50 kr/h
+  Monday–Friday 18:00–24:00; an end before the start goes past midnight).
+  Bonuses that overlap are added together. The break is taken from bonus
+  time and other time in the same proportion.
+- **Who is busy**: a week with one lane per calendar, and the times when
+  everyone you choose is free.
+- **Rule suggestions** (trial): when you decide the same kind of event the
+  same way several times, the Rules page suggests a rule.
+
+## Problems and backups
+
+The app watches for problems: a source that failed 3 syncs in a row, writes
+that failed (they are tried again at each sync for 24 hours), a failed
+backup, and module checks. Each problem shows at the top of the inbox and
+comes as one push. `GET /health?strict=1` answers 503 while there are
+problems, for a monitor such as Uptime Kuma.
+
+One backup is made each night at 03:30 (SQLite's online backup, gzip).
+Settings → Backups has "Back up now" and downloads; `calmanage backup`
+does the same. The secret key is not in a backup. To restore: stop the
+app, then `gunzip -c calmanage-<date>.db.gz > /data/calmanage.db`.
 
 ## API
 
 | Method | Path | Result |
 | --- | --- | --- |
-| GET | `/health` | Version and write mode |
+| GET | `/health` | Version, write mode, number of problems (`?strict=1`: 503 while there are problems) |
 | GET | `/api/sources` | Sources with their last sync result |
 | GET | `/api/events` | Events; filter with `state`, `source`, `start`, `end` |
 | GET | `/api/inbox` | New events, and changed events that could not update |
 | GET | `/api/events/{key}` | One event with its targets and overlaps |
 | POST | `/api/events/{key}/share` | Share; body: `privacy`, `buffer_before`, `buffer_after`, `series` |
 | POST | `/api/events/{key}/skip` | Skip; body: `series` |
+| POST, DELETE | `/api/events/{key}/snooze` | Decide later (`until`: `3h`, `tomorrow`, `next-week` or a time; `series`), or bring it back now |
 | POST | `/api/login`, `/api/logout` | Session cookie |
 | GET | `/api/me` | Login state, write mode, time zone |
 | POST | `/api/sync` | Sync now (optional `?source=`) |
@@ -117,11 +167,19 @@ Its events stop automatic updates of other events that move onto them.
 | POST | `/api/rule-log/{id}/undo` | Undo a rule decision |
 | GET | `/api/push` | VAPID public key, push settings, devices |
 | POST | `/api/push/subscribe`, `/api/push/unsubscribe` | Add or remove this device |
-| PUT | `/api/push/prefs` | `enabled`, `quiet_start`, `quiet_end`, `summary_over` |
+| PUT | `/api/push/prefs` | `enabled`, `quiet_start`, `quiet_end`, `summary_over`, `daily_at`, `later_hours` |
 | POST | `/api/push/test` | Send a test push |
 | POST | `/api/push/action` | Notification button (signed token, no session) |
 | GET | `/api/sync-runs` | Last sync runs, with errors |
 | GET | `/api/planned-writes` | Writes the dry-run mode did not send |
+| GET | `/api/catalog` | Source and target types, with their settings fields |
+| GET, POST | `/api/config/sources`, `/api/config/targets` | List or add sources and targets |
+| PUT, DELETE | `/api/config/sources/{key}`, `/api/config/targets/{key}` | Change, or delete (its copies are removed first) |
+| POST | `/api/config/sources/test`, `/api/config/targets/test` | Test settings without saving (only reads) |
+| GET, PUT | `/api/modules`, `/api/modules/{key}` | Modules: on/off and settings |
+| GET | `/api/problems` | Current problems |
+| GET, POST | `/api/backups` | List backups, or make one now; `GET /api/backups/{name}` downloads |
+| | `/api/m/<module>/...` | Module endpoints (404 while the module is off) |
 
 ## Rules
 
@@ -163,9 +221,12 @@ kept in the database.
 SameSystem has no calendar export, so a separate container
 (`scraper/`, service `calmanage-scraper`) logs in with a headless browser,
 reads "Vagtplan → Hele perioden" for the current and the next period, and
-serves the shifts at `/work.ics`. The app reads that file as the source
-`work` (`protect: true`). The scraper only reads; it never writes to a
-calendar.
+serves the shifts at `/work.ics`. The app reads that file through the
+module **SameSystem shifts** (source type "SameSystem shifts"), or as a
+plain iCal address. The scraper only reads; it never writes to a calendar.
+
+The container runs only with the Compose profile `samesystem`: put
+`COMPOSE_PROFILES=samesystem` in `.env` (or use `--profile samesystem`).
 
 Settings (in `.env`): `SAMESYSTEM_EMAIL`, `SAMESYSTEM_PASSWORD`,
 `SAMESYSTEM_EMPLOYEE_ID` (your number in `data-user-id="..."` on the
@@ -209,10 +270,14 @@ are only the starting point for the first start; after that the app keeps
 your choices. A change updates the copies of future events at once (as
 planned writes in dry-run mode).
 
-## Google Calendar targets
+## Google Calendar
 
 The app writes straight into Google calendars that you own, with a
-service account. No Radicale and no Google Apps Script are needed.
+service account. No Radicale and no Google Apps Script are needed. It can
+also **read** a Google calendar as a source: share that calendar with the
+service account email with "See all event details", then add a source of
+type "Google calendar (shared with the app)" with its calendar ID (for a
+person's main calendar, their Gmail address). No secret address is needed.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/): make a
    project, turn on the **Google Calendar API**, make a **service
@@ -222,9 +287,11 @@ service account. No Radicale and no Google Apps Script are needed.
 3. In Google Calendar, for each target calendar: **Settings and sharing →
    Share with specific people** → add the service account's email
    (`...@...iam.gserviceaccount.com`) with **Make changes to events**.
-4. Copy the **Calendar ID** (Settings → the calendar → Integrate calendar)
-   into `.env` (`GOOGLE_FAMILY_CALENDAR_ID`, `GOOGLE_RONJA_CALENDAR_ID`).
-5. Run `calmanage check`. Each Google target must say `OK: can read ...`.
+4. Copy the **Calendar ID** (Settings → the calendar → Integrate calendar).
+   Add the target in **Settings → Calendars → Add target** and press
+   **Test**, or put it in `.env` (`GOOGLE_FAMILY_CALENDAR_ID`, ...) for
+   `config.yaml`.
+5. **Test** in the app, or `calmanage check`, must say `OK: can read ...`.
    The check only reads.
 
 The copies have their own stable IDs, so a new write replaces the same
@@ -243,8 +310,8 @@ marked with `@register("kind")`.
    `calmanage check` says OK for each one.
 3. Empty the target calendars if they hold copies from another tool (for
    example the old Google Apps Script), or turn that tool off first.
-4. Open both write locks: `CALMANAGE_WRITE_MODE=live` and
-   `allow_writes: true` on each target. Restart the app.
+4. Open both write locks: `CALMANAGE_WRITE_MODE=live` (restart the app)
+   and "Allow writes" on each target (Settings → Calendars).
 5. Run `calmanage replan`. It writes a copy of every shared event.
 
 ## How events are stored

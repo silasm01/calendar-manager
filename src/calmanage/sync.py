@@ -61,7 +61,8 @@ def sync_source(session: Session, plugin: SourcePlugin, client: httpx.Client, se
     run = SyncRun(source_key=plugin.key, started_at=now_n)
 
     try:
-        occurrences = plugin.fetch(client, window_start=now, window_end=window_end, tz=settings.tz)
+        occurrences = plugin.fetch(client, window_start=now - timedelta(days=settings.sync_lookback_days),
+                                   window_end=window_end, tz=settings.tz)
     except Exception as exc:  # noqa: BLE001 - every failure is recorded, nothing is removed
         try:
             secrets = plugin.secrets()

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     timezone: str = "Europe/Copenhagen"
     sync_interval_minutes: int = Field(default=10, ge=1)
     sync_window_days: int = Field(default=90, ge=1, le=730)
+    # Also read this many days back. Past events are only stored (for example
+    # for Work hours & pay); they never get copies, pushes or rules.
+    sync_lookback_days: int = Field(default=35, ge=0, le=400)
     write_mode: WriteMode = WriteMode.DRY_RUN
     api_token: str = ""
     auth: Literal["required", "disabled"] = "required"   # "disabled" only for local development

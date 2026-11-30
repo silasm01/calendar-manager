@@ -144,3 +144,16 @@ def test_plain_text_reason_from_feed_is_shown(engine, settings, cfg, server):
                     client_factory=lambda: read_only_client(transport=httpx.MockTransport(handler)))
     family = [r for r in runs if r.source_key == "family"][0]
     assert not family.ok and "30 h old" in family.error and "secret" not in family.error
+
+
+def test_lookback_stores_past_events_without_deciding_them(engine, settings, cfg, server):
+    """Past events are read and kept (for Work hours & pay), but get no rule, copy or inbox place."""
+    from calmanage.models import Copy
+    from calmanage.sync import sync_all
+    back = settings.model_copy(update={"sync_lookback_days": 35})
+    sync_all(engine, back, cfg, client_factory=server.client, now=NOW)
+    with Session(engine) as s:
+        past = s.exec(select(Event).where(Event.end <= NOW.replace(tzinfo=None))).all()
+        assert past, "the fixture has past dates"
+        assert all(s.get(Decision, e.key).state == State.NEW for e in past)
+        assert s.exec(select(Copy)).first() is None

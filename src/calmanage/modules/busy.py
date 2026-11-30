@@ -101,8 +101,8 @@ class BusyModule(Module):
     description = "All calendars side by side for a week, and the times when everyone is free."
     nav = [{"path": "/busy", "label": "Busy", "icon": "people"}]
     fields = [
-        FieldSpec("day_start", "Look for free time from", "time", default="08:00"),
-        FieldSpec("day_end", "Until", "time", default="22:00", help="Use 24:00 for midnight."),
+        FieldSpec("day_start", "Look for free time from (HH:MM)", default="08:00", placeholder="08:00"),
+        FieldSpec("day_end", "Until (HH:MM)", default="22:00", placeholder="22:00", help="Use 24:00 for midnight."),
         FieldSpec("min_free", "Shortest free time to show (minutes)", "number", default=60),
     ]
 
