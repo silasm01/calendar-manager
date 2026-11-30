@@ -4,8 +4,21 @@
   import EventSheet from '$lib/EventSheet.svelte';
   import Icon from '$lib/Icon.svelte';
   import { color, sourceOf, store, toast } from '$lib/state.svelte';
+  import { onMount } from 'svelte';
 
   const START_H = 7, END_H = 23, PX = 40; // 07:00-23:00, 40 px per hour
+
+  // Phones get a list (scroll up and down only); wide screens get the grid.
+  let narrow = $state(false);
+  let active = $state('');                 // the day the strip shows as current
+  const sections: Record<string, HTMLElement> = {};
+  onMount(() => {
+    const mq = window.matchMedia('(max-width: 719px)');
+    narrow = mq.matches;
+    const on = (e: MediaQueryListEvent) => (narrow = e.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  });
 
   let offset = $state(0);
   let events = $state<EventItem[]>([]);
@@ -35,7 +48,44 @@
       toast((e as Error).message, 'error');
     }
   }
-  $effect(() => { void monday; load(); });
+  $effect(() => {
+    void monday;
+    load();
+    const keys = days.map(isoDay);
+    active = keys.includes(today) ? today : keys[0];
+  });
+
+  // Day sections in the list: the strip marks the day at the top of the screen.
+  $effect(() => {
+    if (!narrow) return;
+    void events;
+    const obs = new IntersectionObserver((entries) => {
+      const seen = entries.filter((e) => e.isIntersecting).map((e) => (e.target as HTMLElement).dataset.day!);
+      if (seen.length) active = seen.sort()[0];
+    }, { rootMargin: '-90px 0px -60% 0px' });
+    Object.values(sections).forEach((el) => el && obs.observe(el));
+    return () => obs.disconnect();
+  });
+
+  function jump(day: string) {
+    active = day;
+    const el = sections[day];
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 84, behavior: 'smooth' });
+  }
+
+  // The list: all-day first, then by start time. A timed event shows on each day it touches.
+  function dayList(day: string): EventItem[] {
+    const timed = events.filter((e) => !e.all_day && isoDay(new Date(e.start)) <= day
+      && isoDay(new Date(new Date(e.end).getTime() - 1)) >= day);
+    return [...allDay(day), ...timed.sort((a, b) => a.start.localeCompare(b.start))];
+  }
+  const dotsFor = (day: string) => {
+    const seen = new Set<string>();
+    for (const e of dayList(day)) seen.add(e.source);
+    return [...seen].slice(0, 4);
+  };
+  const STATE_TEXT: Record<string, string> = { new: 'decide', shared: 'shared', changed: 'changed', skipped: 'skipped' };
+  const long = (d: Date) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(d);
 
   type Placed = { ev: EventItem; top: number; height: number; lane: number; lanes: number };
 
@@ -100,12 +150,53 @@
     {#if offset !== 0}<button class="btn small" onclick={() => (offset = 0)}>Today</button>{/if}
     <h2>{range}</h2>
   </div>
-  <div class="legend small muted">
+  <div class="legend small muted" class:hide={narrow}>
     <span><i class="k pend"></i>New</span><span><i class="k shared"></i>Shared</span><span><i class="k chg"></i>Changed</span><span><i class="k skip"></i>Skipped</span>
     {#each store.sources as s}<span><span class="dot" style="background:{s.color}"></span>{s.name}</span>{/each}
   </div>
 </div>
 
+{#if narrow}
+  <nav class="strip" aria-label="Days">
+    {#each days as d}
+      {@const k = isoDay(d)}
+      <button class:on={active === k} class:today={k === today} onclick={() => jump(k)} aria-label={long(d)}>
+        <span class="wd">{label(d).slice(0, 2)}</span><span class="dn">{d.getDate()}</span>
+        <span class="dots">{#each dotsFor(k) as src}<i style="background:{color(src)}"></i>{/each}</span>
+      </button>
+    {/each}
+  </nav>
+
+  <section class="agenda" aria-label="Week as a list">
+    {#each days as d}
+      {@const k = isoDay(d)}
+      {@const list = dayList(k)}
+      <div class="dsec" data-day={k} bind:this={sections[k]}>
+        <h3 class:today={k === today}>{long(d)}{#if k === today}<span class="pill dry">today</span>{/if}</h3>
+        {#each list as ev (ev.key + k)}
+          {@const prot = sourceOf(ev.source)?.protect}
+          <button class="arow" class:skipped={ev.state === 'skipped'} onclick={() => (open = ev.key)}>
+            <span class="atime">
+              {#if ev.all_day}All day
+              {:else}
+                <span>{isoDay(new Date(ev.start)) < k ? '…' : time(ev.start)}</span>
+                <span class="muted">{isoDay(new Date(new Date(ev.end).getTime() - 1)) > k ? '…' : time(ev.end)}</span>
+              {/if}
+            </span>
+            <span class="bar" style="--c:{color(ev.source)}" class:dashed={ev.state === 'new' && !prot}></span>
+            <span class="abody">
+              <span class="at">{ev.title || '(no title)'}</span>
+              <span class="tiny">{sourceOf(ev.source)?.name ?? ev.source}{#if ev.location} · {ev.location}{/if}</span>
+            </span>
+            {#if !prot}<span class="pill st-{ev.state}">{STATE_TEXT[ev.state] ?? ev.state}</span>{/if}
+          </button>
+        {:else}
+          <div class="tiny empty">Nothing</div>
+        {/each}
+      </div>
+    {/each}
+  </section>
+{:else}
 <section class="cal" aria-label="Week">
   <div class="inner">
     <div class="grid headrow">
@@ -140,6 +231,7 @@
     </div>
   </div>
 </section>
+{/if}
 
 {#if open}
   <EventSheet eventKey={open} onclose={() => (open = null)} onchanged={load} />
@@ -172,4 +264,35 @@
   .ev { position: absolute; border-radius: 8px; padding: 4px 6px; font-size: 12px; text-align: left; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; }
   .ev .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .ev .tm { font-size: 11px; opacity: 0.9; }
+  .hide { display: none; }
+
+  /* Phone list */
+  .strip { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+    background: var(--bg); padding: 6px 0 8px; margin: 0 -2px; }
+  .strip button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0 5px; border-radius: 12px;
+    border: 1px solid transparent; background: none; min-height: 58px; }
+  .strip .wd { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .strip .dn { font-size: 17px; font-weight: 600; color: var(--ink); }
+  .strip button.today .dn { color: var(--accent); }
+  .strip button.on { background: var(--surface); border-color: var(--line-strong); }
+  .strip .dots { display: flex; gap: 3px; height: 6px; }
+  .strip .dots i { width: 6px; height: 6px; border-radius: 3px; }
+  .agenda { display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
+  .dsec h3 { font-size: 14px; font-weight: 600; color: var(--ink-2); margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
+  .dsec h3.today { color: var(--accent); }
+  .arow { display: grid; grid-template-columns: 48px 4px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 56px; margin-bottom: 6px; }
+  .arow.skipped .at { text-decoration: line-through; color: var(--ink-3); }
+  .atime { display: flex; flex-direction: column; font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.3; }
+  .bar { align-self: stretch; border-radius: 2px; background: var(--c); }
+  .bar.dashed { background: repeating-linear-gradient(to bottom, var(--c) 0 5px, transparent 5px 9px); }
+  .abody { display: flex; flex-direction: column; min-width: 0; }
+  .at { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .abody .tiny { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st-new { background: #fff; border: 1.5px dashed var(--ink-3); color: var(--ink-2); }
+  .st-shared { background: #e3f4ea; color: #12643f; }
+  .st-changed { background: var(--warn-bg); color: var(--warn-ink); }
+  .st-skipped { background: var(--subtle); color: var(--ink-3); }
+  .empty { padding: 2px 2px 4px; }
+  @media (max-width: 719px) { .head { padding: 14px 0 4px; } .head h2 { font-size: 16px; } }
 </style>
