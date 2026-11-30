@@ -17,6 +17,10 @@ and the branch
 | Targets: Google calendars (service account), CalDAV (for example Radicale) | **Work hours & pay**: hours and pay per pay period, breaks and bonuses |
 | Sources, targets and routes set up in the app; secrets stored encrypted | **Who is busy**: all calendars side by side, and when everyone is free |
 | Recurring, moved and deleted occurrences, all-day events | **Rule suggestions** (trial): a rule when you decide the same way many times |
+| | **Public holidays**: a marker in the inbox, week and details (never shared) |
+| | **Home Assistant**: sensors and buttons through the REST integration |
+| | **Shared feeds**: an iCal feed target that others subscribe to |
+| | **Statistics**: how you decide, busy hours, when you are busy, work |
 | Inbox, event details, week view; share or skip one event or a series | |
 | Changed events update their copy, unless the new time overlaps something | |
 | Rules with preview, log and undo | |
@@ -130,6 +134,23 @@ marked with `@register` (see the docstring in `modules/__init__.py`).
   everyone you choose is free.
 - **Rule suggestions** (trial): when you decide the same kind of event the
   same way several times, the Rules page suggests a rule.
+- **Public holidays**: Danish public holidays (from the date of Easter) and,
+  as an option, Grundlovsdag, Juleaften and Nytårsaften, as a tag in the
+  inbox, the week, the event details and Who is busy. Never stored as
+  events, so never shared.
+- **Home Assistant**: sensors (waiting, problems, next shift, working now,
+  paid hours, pay) through Home Assistant's REST integration, and buttons
+  (Sync now, Scrape now) through `rest_command`. Home Assistant gets its own
+  token, which can only read the summary and press the buttons. Settings →
+  Modules shows the YAML to paste.
+- **Shared feeds**: the target type "iCal feed". It works with routes like a
+  Google calendar; others subscribe to its secret `/feed/<token>.ics`
+  address. The subscribing app must reach the server (Google Calendar
+  fetches from Google's servers, so for Google the `/feed/` path must be
+  public).
+- **Statistics**: decisions (by you, by push, by rules), time to decide,
+  share rate per calendar, busy hours per week, a weekday × hour heatmap, and
+  work hours. Each chart has a "Show numbers" table.
 
 ## Problems and backups
 
