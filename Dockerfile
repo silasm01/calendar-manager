@@ -1,29 +1,30 @@
-FROM python:3.11-slim
+# --- web UI ---
+FROM node:22-alpine AS web
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN mkdir -p /build/src/calmanage && npm run build
+
+# --- app ---
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    CALMANAGE_CONFIG=/config/config.yaml \
+    CALMANAGE_DATABASE_URL=sqlite:////data/calmanage.db
 
 WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY src ./src
+COPY --from=web /build/src/calmanage/static ./src/calmanage/static
+RUN pip install . && useradd --create-home --uid 1000 calmanage \
+    && mkdir -p /data /config && chown calmanage /data
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+USER calmanage
+VOLUME ["/data"]
+EXPOSE 8000
 
-# Copy requirements first for better caching
-COPY requirements.txt .
+HEALTHCHECK --interval=60s --timeout=5s CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"
 
-# Install Python dependencies and Playwright browser + system deps
-RUN pip install --no-cache-dir -r requirements.txt \
-    && playwright install --with-deps chromium
-
-# Copy application code
-COPY . .
-
-# Expose port 5000 (Flask default)
-EXPOSE 5000
-
-# Set environment variables
-ENV FLASK_APP=app/app.py
-ENV PYTHONUNBUFFERED=1
-ENV FLASK_ENV=production
-
-# Run the Flask app
-CMD ["python", "/app/app/app.py"]
+CMD ["calmanage", "serve", "--host", "0.0.0.0", "--port", "8000"]

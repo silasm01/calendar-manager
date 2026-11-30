@@ -1,0 +1,73 @@
+# calmanage settings. Copy to config.yaml.
+# Secrets (feed URLs, passwords) are never written here. Use *_env to name
+# the environment variable that holds the value.
+
+sources:
+  - key: family
+    name: Family
+    kind: ics
+    url_env: FAMILY_ICS_URL
+    color: "#0B7A84"
+
+  - key: ronja
+    name: Ronja
+    kind: ics
+    url_env: RONJA_ICS_URL
+    color: "#7444C0"
+
+  # Work shifts from the scraper container (see docker-compose.yml).
+  # protect: true means these events need no decision, and other events
+  # that move onto them are not updated automatically.
+  - key: work
+    name: Work
+    kind: ics
+    url_env: WORK_ICS_URL      # http://calmanage-scraper:8080/work.ics?token=...
+    color: "#C2571A"
+    protect: true
+
+targets:
+  # Google calendars in your own account. Share each one with the service
+  # account's email address ("Make changes to events"). The calendar ID is
+  # in Google Calendar: Settings → the calendar → "Integrate calendar".
+  - key: family-calendar
+    name: Family calendar
+    kind: google
+    calendar_id_env: GOOGLE_FAMILY_CALENDAR_ID
+    allow_writes: false        # second lock; see CALMANAGE_WRITE_MODE
+
+  - key: ronja-calendar
+    name: Ronja calendar
+    kind: google
+    calendar_id_env: GOOGLE_RONJA_CALENDAR_ID
+    allow_writes: false
+
+  # A CalDAV calendar (for example Radicale) works too:
+  # - key: radicale-blocked
+  #   name: Radicale – blocked
+  #   kind: caldav
+  #   url_env: RADICALE_BLOCKED_URL
+  #   username_env: RADICALE_USERNAME
+  #   password_env: RADICALE_PASSWORD
+  #   allow_writes: false
+
+# Which source sends copies to which target. These are only the starting
+# point: after the first start, change routes in the app (Settings → Routes).
+#   mode ask:    you decide per event (inbox, push, rules)
+#   mode always: every event is copied, with no decision
+routes:
+  - source: family
+    target: ronja-calendar
+    mode: ask
+    default_privacy: busy      # busy | title | full
+  - source: ronja
+    target: family-calendar
+    mode: ask
+    default_privacy: busy
+  - source: work
+    target: family-calendar
+    mode: always
+    default_privacy: title     # shows "Arbejde"
+  - source: work
+    target: ronja-calendar
+    mode: always
+    default_privacy: title

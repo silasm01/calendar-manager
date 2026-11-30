@@ -1,68 +1,32 @@
 services:
-  webapp:
-    # Build from local Dockerfile
+  calmanage:
     build: .
-
-    container_name: calmanage-webapp
-    ports:
-      - "5000:5000"
-    
-    # Volume mounts for database persistence and live code reloading
-    volumes:
-      - .:/app
-    
-    # Environment variables - Set these via .env file (development) or container runtime
-    environment:
-      # Database
-      - DATABASE_PATH=calmanage.db
-      
-      # Calendar URLs - Google Calendar ICS feeds
-      - FAMILY_CALENDAR_ICS_URL=
-      - RONJA_CALENDAR_ICS_URL
-      
-      # Radicale Server - Approved events calendar
-      - APPROVED_CALENDAR_URL
-      
-      # Radicale Server - Blocked events calendars
-      - FAMILY_BLOCKED_CALENDAR_URL
-      - RONJA_BLOCKED_CALENDAR_URL
-      
-      # Radicale Authentication
-      - RADICALE_USERNAME
-      - RADICALE_PASSWORD
-      
-      # WorkScrape Configuration
-      - SAMESYSTEM_EMAIL
-      - SAMESYSTEM_PASSWORD
-      - SAMESYSTEM_LOGIN_URL=https://in.samesystem.com/login
-      
-      # Sync Configuration
-      - SYNC_WINDOW_DAYS=90
-    
+    container_name: calmanage
     restart: unless-stopped
-
-  workscrape:
-    build:
-      context: .
-      dockerfile: Dockerfile.workscrape
-
-    container_name: calmanage-workscrape
-
-    volumes:
-      - .:/app
-
+    env_file: .env
     environment:
-      # Radicale Server - Approved events calendar
-      - APPROVED_CALENDAR_URL
+      CALMANAGE_CONFIG: /config/config.yaml
+      CALMANAGE_DATABASE_URL: sqlite:////data/calmanage.db
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+      - ./secrets:/config/secrets:ro      # google-service-account.json
+      - calmanage-data:/data
+    # Bound to localhost only. Put Nginx Proxy Manager (with HTTPS) in front.
+    ports:
+      - "127.0.0.1:8000:8000"
 
-      # Radicale Authentication
-      - RADICALE_USERNAME
-      - RADICALE_PASSWORD
+  # Reads your work schedule from SameSystem and serves it as an iCalendar
+  # file to the app (source "work" in config.yaml). It never writes to a
+  # calendar. Remove this service if you do not use SameSystem.
+  scraper:
+    build: ./scraper
+    container_name: calmanage-scraper
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - scraper-data:/data
+    # No ports: only the app container talks to it.
 
-      # WorkScrape Configuration
-      - SAMESYSTEM_EMAIL
-      - SAMESYSTEM_PASSWORD
-      - SAMESYSTEM_LOGIN_URL=https://in.samesystem.com/login
-      - WORKSCRAPE_HEADLESS=true
-
-    command: ["python", "/app/workscrape.py"]
+volumes:
+  calmanage-data:
+  scraper-data:
