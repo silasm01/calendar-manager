@@ -1,0 +1,20 @@
+# Never send secrets or local data to the Docker build.
+secrets/
+.env
+.env.*
+config.yaml
+*.db
+*.db-*
+*service-account*.json
+
+# Not needed in the build (the image builds its own copies)
+.git/
+**/node_modules/
+frontend/.svelte-kit/
+frontend/build/
+src/calmanage/static/
+**/__pycache__/
+.pytest_cache/
+.venv/
+tests/
+scraper/
