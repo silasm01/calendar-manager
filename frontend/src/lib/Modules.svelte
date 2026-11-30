@@ -35,7 +35,7 @@
   <div class="mod">
     <div class="between">
       <div class="row wrap"><strong>{m.name}</strong>{#if m.trial}<span class="pill warn">trial</span>{/if}</div>
-      <label class="switch"><input type="checkbox" checked={m.enabled} disabled={busy === m.key}
+      <label class="toggle"><input type="checkbox" checked={m.enabled} disabled={busy === m.key}
         aria-label="{m.name} on or off" onchange={(e) => put(m, { enabled: (e.currentTarget as HTMLInputElement).checked })} /><span></span></label>
     </div>
     <p class="small muted">{m.description}</p>
