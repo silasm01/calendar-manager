@@ -53,6 +53,8 @@ class Source(SQLModel, table=True):
     color: str
     enabled: bool = True
     protect: bool = False   # its events block auto-updates (for example work shifts)
+    settings: str = "{}"    # JSON: the plugin options that are not secret
+    secrets: str = ""       # encrypted JSON: the secret options (see calmanage.secretbox)
 
 
 class Target(SQLModel, table=True):
@@ -60,6 +62,17 @@ class Target(SQLModel, table=True):
     name: str
     kind: str
     allow_writes: bool = False
+    settings: str = "{}"
+    secrets: str = ""
+
+
+class Module(SQLModel, table=True):
+    """An optional feature. Off: no menu item, no jobs, its source kinds pause."""
+
+    key: str = Field(primary_key=True)
+    enabled: bool = False
+    settings: str = "{}"    # JSON, the module's own settings
+    updated_at: datetime = ts(default_factory=utcnow)
 
 
 class Route(SQLModel, table=True):

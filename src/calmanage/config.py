@@ -5,16 +5,17 @@ Personal values live in config.yaml and the environment, never in code.
 
 from __future__ import annotations
 
-import os
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .fields import resolve
 
 
 class WriteMode(str, Enum):
@@ -37,8 +38,12 @@ class Settings(BaseSettings):
     session_days: int = Field(default=30, ge=1, le=365)
     frontend_dir: Path | None = None   # built UI; default: the package's static folder
     vapid_subject: str = "mailto:calmanage@localhost"
-    google_credentials: Path | None = None   # service account key file for "google" targets   # contact for push services: mailto: or https:
+    google_credentials: Path | None = None   # service account key file for Google sources and targets
     http_timeout_seconds: float = 20.0
+    secret_key: str = ""                     # encrypts secrets in the database; default: a key file
+    secret_key_file: Path | None = None      # default: secret.key next to the database
+    backup_dir: Path | None = None           # default: backups/ next to the database
+    backup_keep_days: int = Field(default=14, ge=1, le=365)
 
     @field_validator("timezone")
     @classmethod
@@ -54,63 +59,98 @@ class Settings(BaseSettings):
 Privacy = Literal["busy", "title", "full"]
 
 
-class SourceConfig(BaseModel):
+def _env_ref(name: str | None) -> str | None:
+    return f"$env:{name}" if name else None
+
+
+class _PluginConfig(BaseModel):
+    """Common part of a source or target: the plugin kind and its options.
+
+    Option values can be "$env:NAME" (read from the environment when used).
+    """
+
     key: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
     name: str
+    kind: str
+    options: dict[str, Any] = {}
+
+    def opt(self, name: str, default: Any = None, *, required: bool = False) -> Any:
+        value = self.options.get(name)
+        if value in (None, ""):
+            if required:
+                raise LookupError(f"{self.key}: {name} is not set")
+            return default
+        return resolve(value, name=name, owner=self.key)
+
+
+class SourceConfig(_PluginConfig):
     kind: str = "ics"
-    url: str | None = None          # allowed for public feeds; prefer url_env
-    url_env: str | None = None
     color: str = "#5C616A"
     enabled: bool = True
     protect: bool = False           # its events block auto-updates (for example work shifts)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, data: Any) -> Any:
+        """config.yaml shorthand: url / url_env become options.url."""
+        if isinstance(data, dict) and ("url" in data or "url_env" in data):
+            data = dict(data)
+            opts = dict(data.get("options") or {})
+            url, url_env = data.pop("url", None), data.pop("url_env", None)
+            opts.setdefault("url", _env_ref(url_env) or url)
+            data["options"] = opts
+        return data
+
     @model_validator(mode="after")
     def _has_url(self) -> "SourceConfig":
-        if self.kind == "ics" and not (self.url or self.url_env):
+        if self.kind == "ics" and not self.options.get("url"):
             raise ValueError(f"source {self.key}: set url or url_env")
         return self
 
     def resolved_url(self) -> str:
-        if self.url_env:
-            value = os.environ.get(self.url_env, "").strip()
-            if not value:
-                raise LookupError(f"environment variable {self.url_env} is empty (source {self.key})")
-            return value
-        assert self.url
-        return self.url
+        return self.opt("url", required=True)
 
 
-class TargetConfig(BaseModel):
-    key: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
-    name: str
-    kind: Literal["caldav", "google"] = "caldav"
-    # caldav
-    url: str | None = None
-    url_env: str | None = None
-    username_env: str | None = None
-    password_env: str | None = None
-    # google: the calendar ID ("...@group.calendar.google.com"), and the
-    # service account key file (default: CALMANAGE_GOOGLE_CREDENTIALS)
-    calendar_id: str | None = None
-    calendar_id_env: str | None = None
-    credentials_file: str | None = None
+class TargetConfig(_PluginConfig):
+    kind: str = "caldav"
     allow_writes: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, data: Any) -> Any:
+        """config.yaml shorthand (url_env, username_env, calendar_id_env, ...) becomes options."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        opts = dict(data.get("options") or {})
+        pairs = {"url": ("url", "url_env"), "username": (None, "username_env"),
+                 "password": (None, "password_env"), "calendar_id": ("calendar_id", "calendar_id_env"),
+                 "credentials_file": ("credentials_file", None)}
+        for opt, (plain, env) in pairs.items():
+            value = data.pop(plain, None) if plain else None
+            ref = _env_ref(data.pop(env, None)) if env else None
+            if ref or value:
+                opts.setdefault(opt, ref or value)
+        data["options"] = opts
+        return data
 
     @model_validator(mode="after")
     def _has_place(self) -> "TargetConfig":
-        if self.kind == "google" and not (self.calendar_id or self.calendar_id_env):
+        if self.kind == "google" and not self.options.get("calendar_id"):
             raise ValueError(f"target {self.key}: set calendar_id or calendar_id_env")
         return self
 
     def resolved_calendar_id(self) -> str | None:
-        if self.calendar_id_env:
-            return os.environ.get(self.calendar_id_env, "").strip() or None
-        return self.calendar_id
+        try:
+            return self.opt("calendar_id")
+        except LookupError:
+            return None
 
     def resolved_url(self) -> str | None:
-        if self.url_env:
-            return os.environ.get(self.url_env, "").strip() or None
-        return self.url
+        try:
+            return self.opt("url")
+        except LookupError:
+            return None
 
 
 RouteMode = Literal["ask", "always"]

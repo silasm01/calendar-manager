@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
-import os
 from urllib.parse import quote
 
 import httpx
 
 from ..copies import render_copy
+from ..fields import FieldSpec
 from . import TargetWriter, register
 
 
 @register("caldav")
 class CalDAVWriter(TargetWriter):
+    label = "CalDAV calendar"
+    description = "A calendar on a CalDAV server, for example Radicale or Nextcloud."
+    fields = [
+        FieldSpec("url", "Calendar address", "url", required=True,
+                  placeholder="https://radicale.example.com/user/calendar/",
+                  help="The address of the calendar collection. Or $env:NAME."),
+        FieldSpec("username", "User name", help="Or $env:NAME."),
+        FieldSpec("password", "Password", "secret", help="Stored encrypted. Or $env:NAME."),
+    ]
     render = staticmethod(render_copy)
 
     def __init__(self, target, settings, client):
@@ -25,8 +34,9 @@ class CalDAVWriter(TargetWriter):
     @classmethod
     def client_for(cls, target, settings) -> httpx.Client:
         auth = None
-        if target.username_env and target.password_env:
-            auth = httpx.BasicAuth(os.environ.get(target.username_env, ""), os.environ.get(target.password_env, ""))
+        user, password = target.opt("username"), target.opt("password")
+        if user and password:
+            auth = httpx.BasicAuth(user, password)
         return httpx.Client(auth=auth, timeout=settings.http_timeout_seconds)
 
     def _url(self, copy_uid: str) -> str:

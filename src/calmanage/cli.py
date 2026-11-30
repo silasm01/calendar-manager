@@ -10,7 +10,7 @@ from pathlib import Path
 
 from sqlmodel import col, select
 
-from .config import get_settings, load_calendar_config
+from .config import CalendarConfig, get_settings, load_calendar_config
 
 
 def _setup(args):
@@ -20,31 +20,72 @@ def _setup(args):
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     settings = get_settings()
-    cfg = load_calendar_config(Path(args.config) if args.config else settings.config)
+    path = Path(args.config) if args.config else settings.config
+    # config.yaml is optional: it only fills an empty database.
+    cfg = load_calendar_config(path) if path.exists() else CalendarConfig()
     return settings, cfg
 
 
 def _engine(settings, cfg):
+    """Open the database, fill it from config.yaml, and return (engine, runtime config).
+
+    The runtime config comes from the database (Settings → Calendars in the app)."""
+    from sqlmodel import Session
+
     from .db import init_db, make_engine, seed_from_config, session_scope
+    from .store import config_from_db
     engine = make_engine(settings.database_url)
     init_db(engine)
     with session_scope(engine) as s:
-        seed_from_config(s, cfg)
-    return engine
+        seed_from_config(s, cfg, settings)
+    with Session(engine) as s:
+        runtime = config_from_db(s, settings)
+    return engine, runtime
+
+
+def _ctx(engine, settings, cfg):
+    from .context import Ctx
+    from .db import session_scope
+    from .targets import execute_pending
+
+    def execute():
+        with session_scope(engine) as s:
+            execute_pending(s, settings, cfg)
+    return Ctx(engine=engine, settings=settings, cfg=cfg, run_sync=lambda only=None: None, execute=execute)
 
 
 def cmd_check(args) -> int:
+    from sqlmodel import Session
+
+    from . import modules
+    from .sources import source_class
     settings, cfg = _setup(args)
-    print(f"config: {len(cfg.sources)} sources, {len(cfg.targets)} targets, {len(cfg.routes)} routes")
+    engine, cfg = _engine(settings, cfg)
+    print(f"database: {len(cfg.sources)} sources, {len(cfg.targets)} targets")
     print(f"write mode: {settings.write_mode.value}")
     ok = True
     for s in cfg.sources:
         try:
-            s.resolved_url()
-            print(f"  source {s.key}: url ok")
-        except LookupError as exc:
+            cls = source_class(s.kind)
+        except ValueError as exc:
             ok = False
             print(f"  source {s.key}: {exc}")
+            continue
+        with Session(engine) as sess:
+            if not modules.kind_enabled(sess, cls.module):
+                print(f"  source {s.key} ({s.kind}): paused (module {cls.module} is off)")
+                continue
+        missing = []
+        for f in cls.fields:
+            try:
+                s.opt(f.name, required=f.required)
+            except LookupError as exc:
+                missing.append(str(exc))
+        if missing:
+            ok = False
+            print(f"  source {s.key} ({s.kind}): " + "; ".join(missing))
+        else:
+            print(f"  source {s.key} ({s.kind}): settings ok{'' if s.enabled else ' (off)'}")
     from .targets import check_target
     for t in cfg.targets:
         lock = "writes allowed" if t.allow_writes else "writes locked"
@@ -59,9 +100,11 @@ def cmd_check(args) -> int:
 
 def cmd_sync(args) -> int:
     from .sync import sync_all
+    from . import modules
     settings, cfg = _setup(args)
-    engine = _engine(settings, cfg)
-    runs = sync_all(engine, settings, cfg, only=args.source)
+    engine, cfg = _engine(settings, cfg)
+    ctx = _ctx(engine, settings, cfg)
+    runs = sync_all(engine, settings, cfg, only=args.source, after_hooks=lambda: modules.run_after_sync(ctx))
     if runs is None:
         print("another sync is running")
         return 1
@@ -80,7 +123,7 @@ def cmd_events(args) -> int:
 
     from .models import Decision, Event, State
     settings, cfg = _setup(args)
-    engine = _engine(settings, cfg)
+    engine, cfg = _engine(settings, cfg)
     tz = settings.tz
     with Session(engine) as s:
         q = (select(Event, Decision).join(Decision, Decision.event_key == Event.key, isouter=True)
@@ -110,7 +153,7 @@ def cmd_set_password(args) -> int:
     from .auth import set_password
     from .db import session_scope
     settings, cfg = _setup(args)
-    engine = _engine(settings, cfg)
+    engine, cfg = _engine(settings, cfg)
     if args.stdin:
         pw = sys.stdin.readline().rstrip("\n")
     else:
@@ -133,7 +176,7 @@ def cmd_planned(args) -> int:
 
     from .models import PlannedWrite
     settings, cfg = _setup(args)
-    engine = _engine(settings, cfg)
+    engine, cfg = _engine(settings, cfg)
     with Session(engine) as s:
         q = select(PlannedWrite).order_by(col(PlannedWrite.id).desc()).limit(args.limit)
         if not args.all:
@@ -152,7 +195,7 @@ def cmd_replan(args) -> int:
     from .db import session_scope
     from .decisions import replan_all
     settings, cfg = _setup(args)
-    engine = _engine(settings, cfg)
+    engine, cfg = _engine(settings, cfg)
     with session_scope(engine) as s:
         n = replan_all(s, settings, cfg)
     print(f"planned {n} writes (write mode: {settings.write_mode.value})")

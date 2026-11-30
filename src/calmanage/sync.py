@@ -63,11 +63,10 @@ def sync_source(session: Session, plugin: SourcePlugin, client: httpx.Client, se
     try:
         occurrences = plugin.fetch(client, window_start=now, window_end=window_end, tz=settings.tz)
     except Exception as exc:  # noqa: BLE001 - every failure is recorded, nothing is removed
-        secrets = []
         try:
-            secrets.append(plugin.config.resolved_url())
+            secrets = plugin.secrets()
         except Exception:  # noqa: BLE001
-            pass
+            secrets = []
         run.error = _safe_error(exc, secrets)
         run.finished_at = utcnow()
         session.add(run)
@@ -156,7 +155,8 @@ def sync_source(session: Session, plugin: SourcePlugin, client: httpx.Client, se
 def sync_all(engine, settings: Settings, cfg: CalendarConfig, *,
              client_factory: ClientFactory | None = None,
              only: str | None = None, now: datetime | None = None,
-             write_client_factory=None, push_sender=None) -> list[SyncRun] | None:
+             write_client_factory=None, push_sender=None,
+             after_hooks: Callable[[], None] | None = None) -> list[SyncRun] | None:
     """Sync every enabled source (or only one).
 
     Returns None if another sync is running (syncs run one at a time).
@@ -167,12 +167,21 @@ def sync_all(engine, settings: Settings, cfg: CalendarConfig, *,
         log.info("sync already running; skipped")
         return None
     try:
+        from . import modules
+        from .sources import source_class
         with factory() as client:
             for src in cfg.sources:
                 if not src.enabled or (only and src.key != only):
                     continue
+                try:
+                    mod = source_class(src.kind).module
+                except ValueError:
+                    mod = None
                 with session_scope(engine) as session:
-                    run = sync_source(session, plugin_for(src), client, settings, now=now)
+                    if not modules.kind_enabled(session, mod):
+                        continue  # its module is off
+                with session_scope(engine) as session:
+                    run = sync_source(session, plugin_for(src, settings), client, settings, now=now)
                     session.flush()
                     session.refresh(run)
                     session.expunge(run)
@@ -200,6 +209,11 @@ def sync_all(engine, settings: Settings, cfg: CalendarConfig, *,
             log.exception("push notifications failed")
         with session_scope(engine) as session:
             execute_pending(session, settings, cfg, client_factory=write_client_factory)
+        if after_hooks:
+            try:
+                after_hooks()
+            except Exception:  # noqa: BLE001
+                log.exception("after-sync hooks failed")
     finally:
         _sync_lock.release()
     return runs

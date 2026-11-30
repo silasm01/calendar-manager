@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from ..expand import Occurrence, expand_calendar
+from ..fields import FieldSpec
 from . import SourcePlugin, register
 
 
@@ -17,6 +18,14 @@ class FeedError(RuntimeError):
 
 @register("ics")
 class IcsSource(SourcePlugin):
+    label = "iCal address"
+    description = ("Any calendar with an iCal (.ics) address, for example the secret address "
+                   "of a Google calendar, an iCloud or an Outlook calendar.")
+    fields = [
+        FieldSpec("url", "iCal address", "secret", required=True,
+                  placeholder="https://calendar.google.com/calendar/ical/.../basic.ics",
+                  help="Stored encrypted. Or $env:NAME to read it from .env."),
+    ]
     def fetch(self, client: httpx.Client, *, window_start: datetime, window_end: datetime,
               tz: ZoneInfo) -> list[Occurrence]:
         url = self.config.resolved_url()

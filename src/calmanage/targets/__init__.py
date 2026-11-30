@@ -3,7 +3,7 @@
 Every change to a target is first stored as a PlannedWrite. A planned
 write is sent only when BOTH locks are open:
   1. CALMANAGE_WRITE_MODE=live
-  2. allow_writes: true on that target in config.yaml
+  2. "Allow writes" on that target (Settings → Calendars, or allow_writes in config.yaml)
 In dry-run mode the planned writes stay in the database, with the exact
 payload a write would send, so you can inspect them. They are never sent
 later, even if you switch to live mode: a write is marked "live" when it is
@@ -25,6 +25,7 @@ from sqlmodel import Session, col, select
 
 from ..config import CalendarConfig, Settings, TargetConfig, WriteMode
 from ..copies import Effective
+from ..fields import FieldSpec, PluginInfo
 from ..models import Event, PlannedWrite, utcnow
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,15 @@ class TargetWriter(ABC):
     """Writes copies into one target calendar."""
 
     kind: str = ""
+    label: str = ""
+    description: str = ""
+    fields: list[FieldSpec] = []
+    module: str | None = None
+
+    @classmethod
+    def info(cls) -> PluginInfo:
+        return PluginInfo(kind=cls.kind, label=cls.label or cls.kind, description=cls.description,
+                          fields=list(cls.fields), module=cls.module)
 
     def __init__(self, target: TargetConfig, settings: Settings, client: httpx.Client):
         self.target, self.settings, self.client = target, settings, client
@@ -79,6 +89,10 @@ def writer_class(kind: str) -> type[TargetWriter]:
 
 def known_kinds() -> list[str]:
     return sorted(_REGISTRY)
+
+
+def catalog() -> list[PluginInfo]:
+    return [cls.info() for _, cls in sorted(_REGISTRY.items())]
 
 
 def render_for(target: TargetConfig, event: Event, eff: Effective, copy_uid: str) -> tuple[str, str]:

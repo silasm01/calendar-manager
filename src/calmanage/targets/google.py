@@ -28,6 +28,7 @@ import httpx
 
 from ..copies import Effective, copy_times
 from ..models import Event
+from ..fields import FieldSpec
 from . import TargetWriter, register
 
 API = "https://www.googleapis.com/calendar/v3"
@@ -103,8 +104,20 @@ def load_credentials(path: Path) -> dict:
     return info
 
 
+CALENDAR_ID_FIELD = FieldSpec(
+    "calendar_id", "Calendar ID", required=True, placeholder="...@group.calendar.google.com",
+    help="Google Calendar → Settings and sharing → Integrate calendar → Calendar ID.")
+CREDENTIALS_FIELD = FieldSpec(
+    "credentials_file", "Service account key file",
+    help="Path inside the container. Empty: CALMANAGE_GOOGLE_CREDENTIALS.")
+
+
 @register("google")
 class GoogleWriter(TargetWriter):
+    label = "Google calendar"
+    description = ("A Google calendar you own. Share it with the service account email, "
+                   "with \"Make changes to events\".")
+    fields = [CALENDAR_ID_FIELD, CREDENTIALS_FIELD]
     render = staticmethod(render_google)
 
     def __init__(self, target, settings, client):
@@ -112,7 +125,7 @@ class GoogleWriter(TargetWriter):
         cal = target.resolved_calendar_id()
         if not cal:
             raise LookupError(f"target {target.key}: no calendar ID")
-        path = target.credentials_file or settings.google_credentials
+        path = target.opt("credentials_file") or settings.google_credentials
         if not path:
             raise LookupError(f"target {target.key}: set CALMANAGE_GOOGLE_CREDENTIALS or credentials_file")
         self.info = load_credentials(Path(path))

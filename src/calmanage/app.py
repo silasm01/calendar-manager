@@ -13,8 +13,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
-from . import __version__, auth, decisions, push, rules
+from . import __version__, auth, decisions, modules, push, rules, store
 from .config import CalendarConfig, Settings, get_settings, load_calendar_config
+from .context import Ctx
 from .db import init_db, make_engine, seed_from_config, session_scope
 from .models import (Copy, Decision, Event, PlannedWrite, PushSubscription, Route, Rule, RuleHit, Source,
                      State, SyncRun)
@@ -87,16 +88,21 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
                client_factory: Optional[ClientFactory] = None, write_client_factory=None,
                push_sender=None, start_scheduler: bool = True) -> FastAPI:
     settings = settings or get_settings()
-    cfg = cfg or load_calendar_config(settings.config)
+    if cfg is None:  # config.yaml is optional: it only fills an empty database
+        cfg = load_calendar_config(settings.config) if settings.config.exists() else CalendarConfig()
     engine = make_engine(settings.database_url)
     init_db(engine)
     with session_scope(engine) as s:
-        seed_from_config(s, cfg)
+        seed_from_config(s, cfg, settings)
+    # From here on, the database is the truth (Settings → Calendars).
+    with Session(engine) as s:
+        cfg = store.config_from_db(s, settings)
     throttle = auth.LoginThrottle()
 
     def run_sync(only: str | None = None):
         return sync_all(engine, settings, cfg, client_factory=client_factory, only=only,
-                        write_client_factory=write_client_factory, push_sender=push_sender)
+                        write_client_factory=write_client_factory, push_sender=push_sender,
+                        after_hooks=lambda: modules.run_after_sync(ctx))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -106,6 +112,9 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
             scheduler.add_job(run_sync, "interval", minutes=settings.sync_interval_minutes,
                               id="sync", max_instances=1, coalesce=True,
                               next_run_time=datetime.now(timezone.utc) + timedelta(seconds=5))
+            for job in core_jobs() + [j for m in modules.all_modules() for j in m.jobs(ctx)]:
+                scheduler.add_job(job.func, job.trigger, id=job.id, max_instances=1, coalesce=True,
+                                  **job.args)
             scheduler.start()
             log.info("scheduler started: sync every %d min (write mode: %s)",
                      settings.sync_interval_minutes, settings.write_mode.value)
@@ -138,6 +147,18 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
             raise HTTPException(status_code=403, detail="missing X-CalManage header")
 
     protected = [Depends(require_auth)]
+
+    def _execute():
+        from .targets import execute_pending
+        with session_scope(engine) as s:
+            execute_pending(s, settings, cfg, client_factory=write_client_factory)
+
+    ctx = Ctx(engine=engine, settings=settings, cfg=cfg, run_sync=run_sync, execute=_execute,
+              protected=protected, client_factory=client_factory,
+              write_client_factory=write_client_factory, push_sender=push_sender)
+
+    def core_jobs() -> list:
+        return []
 
     def cookie_secure(request: Request) -> bool:
         if settings.cookie_secure == "always":
@@ -178,9 +199,13 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
         user = auth.owner(session)
         logged_in = settings.auth == "disabled" or auth.read_token(
             session, request.cookies.get(auth.COOKIE)) is not None
-        return {"logged_in": logged_in, "password_set": bool(user and user.password_hash),
-                "auth": settings.auth, "write_mode": settings.write_mode.value,
-                "timezone": settings.timezone, "version": __version__}
+        out = {"logged_in": logged_in, "password_set": bool(user and user.password_hash),
+               "auth": settings.auth, "write_mode": settings.write_mode.value,
+               "timezone": settings.timezone, "version": __version__}
+        if logged_in:
+            out["modules"] = [{"key": m.key, "name": m.name, "nav": m.nav}
+                              for m in modules.all_modules() if modules.is_enabled(session, m.key)]
+        return out
 
     @app.post("/api/login")
     def login(body: LoginBody, request: Request, response: Response, session: SessionDep):
@@ -513,10 +538,14 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
         _execute()
         return {"ok": True, "keys": keys, "write_mode": settings.write_mode.value}
 
-    def _execute():
-        from .targets import execute_pending
-        with session_scope(engine) as s:
-            execute_pending(s, settings, cfg, client_factory=write_client_factory)
+    # ---------- calendars, modules ----------
+
+    from .routers import calendars as calendars_router
+    app.include_router(calendars_router.router(ctx))
+    for mod in modules.all_modules():
+        mod_router = mod.router(ctx)
+        if mod_router is not None:
+            app.include_router(mod_router)
 
     # ---------- web UI ----------
 
@@ -543,4 +572,5 @@ def create_app(settings: Optional[Settings] = None, cfg: Optional[CalendarConfig
     app.state.engine = engine
     app.state.settings = settings
     app.state.cfg = cfg
+    app.state.ctx = ctx
     return app

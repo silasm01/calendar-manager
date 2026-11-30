@@ -9,12 +9,14 @@
   let { children } = $props();
   let ready = $state(false);
 
-  const tabs = [
+  // Core tabs, then one tab per menu item of each module that is on.
+  const tabs = $derived([
     { href: '/', label: 'Inbox', icon: 'inbox' },
     { href: '/week', label: 'Week', icon: 'week' },
+    ...(store.me?.modules ?? []).flatMap((m) => m.nav.map((n) => ({ href: n.path, label: n.label, icon: n.icon }))),
     { href: '/rules', label: 'Rules', icon: 'rules' },
     { href: '/settings', label: 'Settings', icon: 'settings' }
-  ];
+  ]);
 
   const isLogin = $derived(page.url.pathname === '/login');
   const active = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
@@ -51,7 +53,7 @@
         {/if}
       </header>
       <main>{@render children()}</main>
-      <nav class="bottom" aria-label="Main">
+      <nav class="bottom" aria-label="Main" style="grid-template-columns: repeat({tabs.length}, minmax(0, 1fr))">
         {#each tabs as t}
           <a href={t.href} aria-current={active(t.href) ? 'page' : undefined}>
             <Icon name={t.icon} />{t.label}
@@ -70,7 +72,7 @@
   .shell { min-height: 100dvh; display: flex; flex-direction: column; }
   main { flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
   .top { display: none; }
-  .bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); }
+  .bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--line); display: grid; padding-bottom: env(safe-area-inset-bottom); }
   .bottom a { height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: var(--ink-3); text-decoration: none; }
   .bottom a[aria-current='page'] { color: var(--accent); font-weight: 600; }
   .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 60; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: calc(100vw - 32px); box-shadow: 0 4px 16px rgba(0,0,0,.2); }

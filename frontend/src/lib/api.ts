@@ -74,6 +74,7 @@ export interface Me {
   write_mode: 'dry-run' | 'live';
   timezone: string;
   version: string;
+  modules?: { key: string; name: string; nav: NavItem[] }[];
 }
 
 export interface PlannedWrite {
@@ -169,3 +170,64 @@ export const emptyConditions = (): Conditions => ({
   sources: [], title_any: [], title_none: [], all_day: null, recurring: null, free: null,
   weekdays: [], start_after: null, end_before: null, min_minutes: null, max_minutes: null
 });
+
+export interface FieldSpec {
+  name: string;
+  label: string;
+  kind: 'text' | 'url' | 'secret' | 'select' | 'bool' | 'number' | 'time' | 'color';
+  required: boolean;
+  help: string;
+  default: unknown;
+  options: { value: string; label: string }[];
+  placeholder: string;
+  secret: boolean;
+}
+
+export interface PluginInfo {
+  kind: string;
+  label: string;
+  description: string;
+  module: string | null;
+  fields: FieldSpec[];
+}
+
+export interface Catalog {
+  sources: PluginInfo[];
+  targets: PluginInfo[];
+  service_account: string | null;
+}
+
+export interface SourceSetup {
+  key: string;
+  name: string;
+  kind: string;
+  color: string;
+  enabled: boolean;
+  protect: boolean;
+  options: Record<string, unknown>;
+  error: string;
+  last_sync: SyncRun | null;
+}
+
+export interface TargetSetup {
+  key: string;
+  name: string;
+  kind: string;
+  allow_writes: boolean;
+  options: Record<string, unknown>;
+  error: string;
+  live: boolean;
+}
+
+export interface NavItem { path: string; label: string; icon: string }
+
+export interface ModuleInfo {
+  key: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  trial: boolean;
+  nav: NavItem[];
+  fields: FieldSpec[];
+  settings: Record<string, unknown>;
+}

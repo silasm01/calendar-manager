@@ -6,6 +6,10 @@
   import { loadSources, store, toast } from '$lib/state.svelte';
   import { currentEndpoint, disable, enable, support, type PushInfo } from '$lib/push';
   import Routes from '$lib/Routes.svelte';
+  import Calendars from '$lib/Calendars.svelte';
+  import Modules from '$lib/Modules.svelte';
+
+  let routesVersion = $state(0);
 
   let pushInfo = $state<PushInfo | null>(null);
   let thisDevice = $state<string | null>(null);
@@ -108,16 +112,16 @@
     <div class="between"><h3>Write mode</h3><span class="pill" class:dry={store.me?.write_mode !== 'live'}>{store.me?.write_mode}</span></div>
     {#if store.me?.write_mode !== 'live'}
       <p class="small muted">Dry run. The app saves your decisions and plans the writes below, but it sends nothing to any calendar.
-        To go live later, set <code>CALMANAGE_WRITE_MODE=live</code> and <code>allow_writes: true</code> on the target, then run <code>calmanage replan</code>.</p>
+        To go live later, set <code>CALMANAGE_WRITE_MODE=live</code>, turn on "Allow writes" on the target, then run <code>calmanage replan</code>.</p>
     {:else}
-      <p class="small muted">Live. Targets with <code>allow_writes: true</code> get real changes.</p>
+      <p class="small muted">Live. Targets with "Allow writes" on get real changes.</p>
     {/if}
   </section>
 
   <section class="card">
     <h3>Routes</h3>
     <p class="small muted">Which calendar sends copies to which.</p>
-    <Routes />
+    {#key routesVersion}<Routes />{/key}
   </section>
 
   <section class="card">
@@ -164,19 +168,14 @@
 
   <section class="card">
     <div class="between"><h3>Calendars</h3><button class="btn small" onclick={syncNow} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button></div>
-    {#each store.sources as s (s.key)}
-      <div class="src-row">
-        <div class="row"><span class="dot" style="background: {s.color}"></span><strong>{s.name}</strong>
-          {#if s.protect}<span class="pill">protected</span>{/if}{#if !s.enabled}<span class="pill">off</span>{/if}</div>
-        {#if !s.last_sync}
-          <div class="small muted">Not synced yet</div>
-        {:else if s.last_sync.ok}
-          <div class="small muted">OK · {ago(s.last_sync.finished_at)} · {s.last_sync.seen} events</div>
-        {:else}
-          <div class="small err">Failed {ago(s.last_sync.finished_at)}: {s.last_sync.error}</div>
-        {/if}
-      </div>
-    {/each}
+    <p class="small muted">Sources are the calendars the app reads. Targets are the calendars it writes copies to.</p>
+    <Calendars onchange={() => routesVersion++} />
+  </section>
+
+  <section class="card">
+    <h3>Modules</h3>
+    <p class="small muted">Extra features. Turn on only the ones you use.</p>
+    <Modules onchange={() => routesVersion++} />
   </section>
 
   <section class="card">
@@ -203,12 +202,9 @@
   h3 { font-size: 16px; }
   p { margin: 0; }
   code { font-size: 12px; background: var(--subtle); padding: 1px 4px; border-radius: 4px; }
-  .src-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-top: 1px solid var(--line); }
-  .err { color: var(--bad); }
   .pw { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); }
   .tiny { font-size: 11px; color: var(--ink-3); }
   .wrap { flex-wrap: wrap; }
-  .pill.ok { background: #e3f4ea; color: #12643f; }
   .prefs { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); }
