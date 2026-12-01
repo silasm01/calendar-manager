@@ -1,6 +1,6 @@
 <script lang="ts">
   import Tip from './Tip.svelte';
-  import { BLUE } from './palette';
+  import { heatSteps } from './palette';
 
   /** minutes[weekday 0=Mon][hour 0..23] = average busy minutes per week in that hour. */
   let { minutes, fromHour = 6, toHour = 24 }: { minutes: number[][]; fromHour?: number; toHour?: number } = $props();
@@ -13,9 +13,9 @@
   const H = $derived(padT + ch * 7 + padB);
   let hover = $state<{ d: number; h: number } | null>(null);
 
-  const STEPS = [BLUE[0], BLUE[2], BLUE[4], BLUE[6], BLUE[8], BLUE[10], BLUE[12]];
+  const STEPS = $derived(heatSteps());
   function fill(v: number) {
-    if (v < 1) return '#f4f4f1';
+    if (v < 1) return 'var(--cell-empty)';
     const i = Math.min(STEPS.length - 1, Math.floor((v / 60) * STEPS.length));
     return STEPS[i];
   }
@@ -29,7 +29,7 @@
       {#each hours as h, i}
         {@const v = minutes[d]?.[h] ?? 0}
         <rect x={padL + cw * i + 1} y={padT + ch * d + 1} width={Math.max(1, cw - 2)} height={ch - 2} rx="3"
-          fill={fill(v)} stroke={hover?.d === d && hover?.h === h ? '#1d1f23' : 'none'} stroke-width="1.5"
+          style="fill: {fill(v)}; stroke: {hover?.d === d && hover?.h === h ? 'var(--ink)' : 'none'}" stroke-width="1.5"
           role="button" tabindex="-1" aria-label="{day} {String(h).padStart(2, '0')}:00, busy {pct(v)}"
           onpointerenter={() => (hover = { d, h })} onpointerleave={() => (hover = null)} />
       {/each}

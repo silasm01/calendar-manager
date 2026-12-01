@@ -13,8 +13,8 @@
 </div>
 
 <style>
-  .tip { position: absolute; z-index: 5; pointer-events: none; min-width: 120px; max-width: 200px; background: #fff; border: 1px solid var(--line-strong);
-    border-radius: 10px; box-shadow: 0 4px 14px rgba(0,0,0,.1); padding: 8px 10px; font-size: 12px; }
+  .tip { position: absolute; z-index: 5; pointer-events: none; min-width: 120px; max-width: 200px; background: var(--surface); border: 1px solid var(--line-strong);
+    border-radius: 10px; box-shadow: var(--shadow-pop); padding: 8px 10px; font-size: 12px; }
   .tt { color: var(--ink-3); margin-bottom: 4px; }
   .tr { display: flex; align-items: center; gap: 6px; line-height: 1.6; }
   .tr i { width: 12px; height: 2px; border-radius: 1px; flex: none; }

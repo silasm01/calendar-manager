@@ -1,7 +1,7 @@
 <script lang="ts">
   import Legend from './Legend.svelte';
   import Tip from './Tip.svelte';
-  import { GRID, fmt, niceMax, ticks } from './palette';
+  import { fmt, niceMax, ticks } from './palette';
 
   type Series = { name: string; color: string; values: number[] };
   let { labels, series, unit = '', partial = false }: { labels: string[]; series: Series[]; unit?: string; partial?: boolean } = $props();
@@ -40,7 +40,7 @@
   <Legend items={series.map((s) => ({ name: s.name, color: s.color }))} />
   <svg width={w} height={H} role="img" aria-label="Stacked columns: {series.map((s) => s.name).join(', ')}">
     {#each ticks(max) as t}
-      <line x1={padL} x2={w} y1={y(t)} y2={y(t)} stroke={GRID} stroke-width="1" />
+      <line x1={padL} x2={w} y1={y(t)} y2={y(t)} style="stroke: var(--grid)" stroke-width="1" />
       <text x={padL - 6} y={y(t) + 3} text-anchor="end" class="ax">{fmt(t)}</text>
     {/each}
     {#each labels as lab, i}
@@ -56,7 +56,7 @@
       </g>
       {#if i % every === 0}<text x={x + bw / 2} y={H - 6} text-anchor="middle" class="ax">{lab}</text>{/if}
     {/each}
-    <line x1={padL} x2={w} y1={y(0)} y2={y(0)} stroke="#d6d6d0" stroke-width="1" />
+    <line x1={padL} x2={w} y1={y(0)} y2={y(0)} style="stroke: var(--axis)" stroke-width="1" />
   </svg>
   {#if hover}
     <Tip x={hover.x} y={hover.y} width={w} title={partial && hover.i === labels.length - 1 ? `${labels[hover.i]} (so far)` : labels[hover.i]}

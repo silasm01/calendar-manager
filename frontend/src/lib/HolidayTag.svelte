@@ -8,7 +8,7 @@
 
 <style>
   .hol { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 600;
-    background: #fdeee3; color: #9a4410; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; text-transform: none; }
-  .hol.obs { background: #f2eee6; color: #6d5a33; }
+    background: var(--hol-bg); color: var(--hol-ink); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; text-transform: none; }
+  .hol.obs { background: var(--obs-bg); color: var(--obs-ink); }
   .hol.compact { height: 16px; padding: 0 5px; font-size: 10px; }
 </style>

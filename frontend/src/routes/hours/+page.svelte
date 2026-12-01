@@ -235,7 +235,7 @@
   .line.sum { font-weight: 600; }
   .bars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; height: 140px; align-items: end; }
   .bar { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
-  .fill { width: 100%; max-width: 44px; background: #c9d6f6; border-radius: 6px 6px 2px 2px; }
+  .fill { width: 100%; max-width: 44px; background: var(--soft-bar); border-radius: 6px 6px 2px 2px; }
   .fill.cur { background: var(--accent); }
   .val { white-space: nowrap; }
   .shift { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
@@ -247,7 +247,7 @@
   .rowform { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
   .bonus { display: flex; flex-direction: column; gap: 8px; background: var(--subtle); border-radius: 12px; padding: 10px; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chips button { height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line-strong); background: #fff; font-size: 13px; }
-  .chips button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .chips button { height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line-strong); background: var(--field); font-size: 13px; }
+  .chips button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
   .days button { min-width: 44px; }
 </style>

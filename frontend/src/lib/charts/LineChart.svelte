@@ -1,7 +1,7 @@
 <script lang="ts">
   import Legend from './Legend.svelte';
   import Tip from './Tip.svelte';
-  import { GRID, fmt, niceMax, ticks } from './palette';
+  import { fmt, niceMax, ticks } from './palette';
 
   type Series = { name: string; color: string; values: number[] };
   /** partial: the last point is a period that is not over yet (drawn dashed, "so far"). */
@@ -39,19 +39,19 @@
   <svg width={w} height={H} role="img" tabindex="0" aria-label="Lines: {series.map((s) => s.name).join(', ')}. Use the arrow keys to read values."
     onpointermove={move} onpointerleave={() => (hi = null)} onkeydown={key} onblur={() => (hi = null)}>
     {#each ticks(max) as t}
-      <line x1={padL} x2={w - padR} y1={y(t)} y2={y(t)} stroke={GRID} stroke-width="1" />
+      <line x1={padL} x2={w - padR} y1={y(t)} y2={y(t)} style="stroke: var(--grid)" stroke-width="1" />
       <text x={padL - 6} y={y(t) + 3} text-anchor="end" class="ax">{fmt(t)}</text>
     {/each}
     {#each labels as lab, i}
       {#if i % every === 0}<text x={x(i)} y={H - 6} text-anchor="middle" class="ax">{lab}</text>{/if}
     {/each}
-    {#if hi !== null}<line x1={x(hi)} x2={x(hi)} y1={padT} y2={H - padB} stroke="#c9c9c2" stroke-width="1" />{/if}
+    {#if hi !== null}<line x1={x(hi)} x2={x(hi)} y1={padT} y2={H - padB} style="stroke: var(--crosshair)" stroke-width="1" />{/if}
     {#each series as s}
       <path d={d(s)} fill="none" stroke={s.color} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
       {#if tail(s)}<path d={tail(s)} fill="none" stroke={s.color} stroke-width="2" stroke-dasharray="3 4" stroke-linecap="round" opacity="0.8" />{/if}
       {@const last = s.values.length - 1}
-      {#if last >= 0}<circle cx={x(last)} cy={y(s.values[last])} r="4" fill={s.color} stroke="#fff" stroke-width="2" />{/if}
-      {#if hi !== null}<circle cx={x(hi)} cy={y(s.values[hi] ?? 0)} r="4" fill={s.color} stroke="#fff" stroke-width="2" />{/if}
+      {#if last >= 0}<circle cx={x(last)} cy={y(s.values[last])} r="4" fill={s.color} style="stroke: var(--surface)" stroke-width="2" />{/if}
+      {#if hi !== null}<circle cx={x(hi)} cy={y(s.values[hi] ?? 0)} r="4" fill={s.color} style="stroke: var(--surface)" stroke-width="2" />{/if}
     {/each}
   </svg>
   {#if hi !== null}

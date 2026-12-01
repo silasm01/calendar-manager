@@ -4,7 +4,7 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import Icon from '$lib/Icon.svelte';
-  import { store, loadMe, loadSources } from '$lib/state.svelte';
+  import { store, loadMe, loadSources, initTheme } from '$lib/state.svelte';
 
   let { children } = $props();
   let ready = $state(false);
@@ -20,6 +20,8 @@
 
   const isLogin = $derived(page.url.pathname === '/login');
   const active = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
+
+  onMount(() => initTheme());
 
   onMount(async () => {
     try {
@@ -75,7 +77,7 @@
   .bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--line); display: grid; padding-bottom: env(safe-area-inset-bottom); }
   .bottom a { height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: var(--ink-3); text-decoration: none; }
   .bottom a[aria-current='page'] { color: var(--accent); font-weight: 600; }
-  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 60; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: calc(100vw - 32px); box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 60; background: var(--ink); color: var(--on-ink); padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: calc(100vw - 32px); box-shadow: 0 4px 16px rgba(0,0,0,.2); }
   .toast.error { background: var(--bad); }
 
   @media (min-width: 900px) {

@@ -43,7 +43,7 @@
 <style>
   main { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
   form { width: 100%; max-width: 360px; gap: 12px; padding: 24px; }
-  input { height: 48px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 0 14px; background: #fff; }
+  input { height: 48px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 0 14px; background: var(--field); }
   p { margin: 0; }
   .err { color: var(--bad); }
   code { font-size: 12px; background: var(--subtle); padding: 1px 4px; border-radius: 4px; }

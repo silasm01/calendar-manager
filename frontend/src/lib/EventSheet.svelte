@@ -185,9 +185,9 @@
 <style>
   .later { flex-wrap: wrap; justify-content: center; }
   dialog { border: none; padding: 0; margin: auto 0 0; width: 100%; max-width: 100%; max-height: 92dvh; background: transparent; }
-  dialog::backdrop { background: rgba(22, 24, 29, 0.55); }
+  dialog::backdrop { background: var(--scrim); }
   .sheet { background: var(--surface); border-radius: 24px 24px 0 0; padding: 10px 20px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; max-height: 92dvh; overflow: auto; }
-  .grab { width: 40px; height: 4px; border-radius: 2px; background: #d4d4cf; align-self: center; }
+  .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--grab); align-self: center; }
   .icon { width: 44px; padding: 0; margin: -8px -12px -8px 0; }
   .group { display: flex; flex-direction: column; gap: 8px; }
   .label { font-size: 13px; font-weight: 600; }
@@ -197,7 +197,7 @@
   .tiny { font-size: 11px; color: var(--ink-3); }
   .val { font-size: 15px; font-weight: 600; }
   .bar { display: flex; height: 24px; border-radius: 6px; overflow: hidden; font-size: 11px; font-weight: 600; }
-  .buf { background: repeating-linear-gradient(135deg, #d9dde6 0 4px, #eceef3 4px 8px); }
+  .buf { background: repeating-linear-gradient(135deg, var(--buf-a) 0 4px, var(--buf-b) 4px 8px); }
   .core { flex: 8; color: #fff; display: flex; align-items: center; justify-content: center; }
   .target { min-height: 36px; font-size: 14px; }
   .check { display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: 14px; color: var(--ink-2); border-top: 1px solid var(--line); }

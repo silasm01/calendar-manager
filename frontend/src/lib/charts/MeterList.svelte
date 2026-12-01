@@ -16,7 +16,7 @@
   .row { display: grid; grid-template-columns: minmax(70px, 110px) 1fr auto; gap: 10px; align-items: center; font-size: 13px; }
   .nm { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
   .nm i { width: 8px; height: 8px; border-radius: 4px; flex: none; }
-  .track { height: 8px; border-radius: 4px; background: #efefeb; overflow: hidden; }
+  .track { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
   .fill { display: block; height: 100%; border-radius: 4px; }
   .fig { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
   @media (max-width: 420px) { .row { grid-template-columns: 1fr auto; } .track { grid-column: 1 / -1; grid-row: 2; } }

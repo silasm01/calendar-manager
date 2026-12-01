@@ -56,7 +56,7 @@
 <style>
   .now { display: flex; flex-wrap: wrap; gap: 6px 14px; }
   .steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
-  pre { background: #1d1f23; color: #e9eae6; border-radius: 10px; padding: 10px 12px; font-size: 11.5px; line-height: 1.45;
+  pre { background: var(--code-bg); color: var(--code-ink); border-radius: 10px; padding: 10px 12px; font-size: 11.5px; line-height: 1.45;
     overflow-x: auto; margin: 6px 0; white-space: pre; max-height: 320px; }
   code { font-size: 12px; background: var(--subtle); padding: 1px 4px; border-radius: 4px; }
   p { margin: 0; }

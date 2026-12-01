@@ -41,6 +41,6 @@
 
 <style>
   .feed { display: flex; flex-direction: column; gap: 6px; background: var(--subtle); border-radius: 12px; padding: 10px; }
-  .url { font-size: 11.5px; word-break: break-all; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .url { font-size: 11.5px; word-break: break-all; background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
   p { margin: 0; }
 </style>

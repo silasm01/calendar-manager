@@ -195,12 +195,12 @@
 <style>
   .group { display: flex; flex-direction: column; gap: 6px; }
   .group + .group { border-top: 1px solid var(--line); padding-top: 10px; }
-  .item { display: flex; gap: 10px; align-items: center; text-align: left; width: 100%; min-height: 52px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  .item { display: flex; gap: 10px; align-items: center; text-align: left; width: 100%; min-height: 52px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .item:hover { border-color: var(--line-strong); }
   .item .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .item .row { flex-wrap: wrap; }
   .wrap { flex-wrap: wrap; }
-  .sw { width: 32px; height: 32px; border-radius: 16px; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line-strong); }
+  .sw { width: 32px; height: 32px; border-radius: 16px; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
   .sw.on { box-shadow: 0 0 0 2px var(--ink); }
   p { margin: 0; }
   code { font-size: 12px; background: var(--subtle); padding: 1px 4px; border-radius: 4px; word-break: break-all; }

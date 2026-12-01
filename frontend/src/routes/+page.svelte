@@ -242,7 +242,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
   .chips button { height: 32px; padding: 0 14px; border-radius: 16px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
-  .chips button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .chips button.on { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
   .list { display: flex; flex-direction: column; gap: 8px; }
   .eyebrow { padding: 10px 4px 0; }
   .title { font-size: 16px; font-weight: 600; }

@@ -21,7 +21,7 @@
 
 <style>
   dialog { border: none; padding: 0; margin: auto 0 0; width: 100%; max-width: 100%; max-height: 94dvh; background: transparent; }
-  dialog::backdrop { background: rgba(22, 24, 29, 0.55); }
+  dialog::backdrop { background: var(--scrim); }
   .sheet { background: var(--surface); border-radius: 24px 24px 0 0; padding: 16px 20px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; max-height: 94dvh; overflow: auto; }
   .head h2 { font-size: 20px; }
   .icon { width: 44px; padding: 0; margin: -8px -12px -8px 0; }

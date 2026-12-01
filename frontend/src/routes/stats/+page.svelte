@@ -8,7 +8,7 @@
   import MeterList from '$lib/charts/MeterList.svelte';
   import NumbersTable from '$lib/charts/NumbersTable.svelte';
   import StackedColumns from '$lib/charts/StackedColumns.svelte';
-  import { SERIES } from '$lib/charts/palette';
+  import { series as seriesColors } from '$lib/charts/palette';
 
   type Series = { key: string; name: string; values: number[]; color?: string };
   type Stats = {
@@ -57,8 +57,8 @@
     if (v < 48) return `${v.toLocaleString('en-GB', { maximumFractionDigits: 1 })} h`;
     return `${Math.round(v / 24)} days`;
   };
-  const methodSeries = $derived((data?.methods.series ?? []).map((s, i) => ({ ...s, color: SERIES[i] })));
-  const busySeries = $derived((data?.busy.series ?? []).filter((s) => s.values.some((v) => v > 0)).map((s) => ({ ...s, color: s.color ?? SERIES[0] })));
+  const methodSeries = $derived((data?.methods.series ?? []).map((s, i) => ({ ...s, color: seriesColors()[i] })));
+  const busySeries = $derived((data?.busy.series ?? []).filter((s) => s.values.some((v) => v > 0)).map((s) => ({ ...s, color: s.color ?? seriesColors()[0] })));
   const noDecisions = $derived(!!data && data.kpi.decided === 0);
 
   function setRange(d: number) { days = d; load(); }
@@ -156,7 +156,7 @@
             </div>
             {#if data.work.per_month.length > 1}
               <h4>Hours per month</h4>
-              <Columns labels={data.work.per_month.map((m) => ml(m.month))} values={data.work.per_month.map((m) => m.hours)} unit=" h" color={SERIES[0]} />
+              <Columns labels={data.work.per_month.map((m) => ml(m.month))} values={data.work.per_month.map((m) => m.hours)} unit=" h" />
               <NumbersTable head={['Month', 'Hours']} rows={data.work.per_month.map((m) => [ml(m.month), m.hours])} />
             {/if}
           </section>
@@ -193,8 +193,8 @@
   .tv { font-size: 24px; font-weight: 600; letter-spacing: -0.3px; color: var(--ink); }
   .ts { font-size: 11px; color: var(--ink-3); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chips button { height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--line-strong); background: #fff; font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
-  .chips button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .chips button { height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--line-strong); background: var(--field); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+  .chips button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
   .chips i { width: 8px; height: 8px; border-radius: 4px; }
   .tw { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }

@@ -220,23 +220,23 @@
 
 <style>
   dialog { border: none; padding: 0; margin: auto 0 0; width: 100%; max-width: 100%; max-height: 94dvh; background: transparent; }
-  dialog::backdrop { background: rgba(22, 24, 29, 0.55); }
+  dialog::backdrop { background: var(--scrim); }
   .sheet { background: var(--surface); border-radius: 24px 24px 0 0; padding: 16px 20px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; max-height: 94dvh; overflow: auto; }
   .icon { width: 44px; padding: 0; margin: -8px -12px -8px 0; }
   .group { display: flex; flex-direction: column; gap: 8px; }
   .label { font-size: 14px; font-weight: 600; }
   .sub { font-size: 13px; color: var(--ink-2); }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); }
-  .field input { height: 44px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 12px; background: #fff; color: var(--ink); font-size: 15px; }
+  .field input { height: 44px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 12px; background: var(--field); color: var(--ink); font-size: 15px; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chips button { height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line-strong); background: #fff; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
-  .chips button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .chips button { height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line-strong); background: var(--field); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+  .chips button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
   .days button { min-width: 44px; justify-content: center; }
   .tri { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; }
   .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; background: var(--subtle); border-radius: 10px; padding: 3px; }
   .seg.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .seg button { height: 36px; border: none; border-radius: 8px; background: transparent; font-size: 13px; color: var(--ink-2); }
-  .seg button[aria-checked='true'] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .seg button[aria-checked='true'] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .preview { background: var(--subtle); border-radius: 12px; padding: 12px; }
   .pv { display: flex; gap: 8px; align-items: center; }

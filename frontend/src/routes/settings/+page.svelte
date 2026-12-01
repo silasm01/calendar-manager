@@ -9,6 +9,8 @@
   import Calendars from '$lib/Calendars.svelte';
   import Modules from '$lib/Modules.svelte';
   import Backups from '$lib/Backups.svelte';
+  import { setTheme, type Theme } from '$lib/state.svelte';
+  const THEMES: { v: Theme; label: string }[] = [{ v: 'system', label: 'System' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }];
 
   let routesVersion = $state(0);
 
@@ -175,6 +177,14 @@
   </section>
 
   <section class="card">
+    <h3>Appearance</h3>
+    <div class="segmented" role="radiogroup" aria-label="Theme">
+      {#each THEMES as t}<button role="radio" aria-checked={store.theme === t.v} onclick={() => setTheme(t.v)}>{t.label}</button>{/each}
+    </div>
+    <p class="tiny">"System" follows the setting of your phone or computer. This is kept on this device only.</p>
+  </section>
+
+  <section class="card">
     <div class="between"><h3>Calendars</h3><button class="btn small" onclick={syncNow} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button></div>
     <p class="small muted">Sources are the calendars the app reads. Targets are the calendars it writes copies to.</p>
     <Calendars onchange={() => routesVersion++} />
@@ -221,7 +231,7 @@
   .prefs { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); }
-  .field input { height: 44px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 12px; background: #fff; color: var(--ink); }
+  .field input { height: 44px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 12px; background: var(--field); color: var(--ink); }
   .check { display: flex; gap: 10px; align-items: center; min-height: 40px; font-size: 14px; }
   .check input { width: 20px; height: 20px; accent-color: var(--accent); }
   .dev { padding: 4px 0; border-top: 1px solid var(--line); }

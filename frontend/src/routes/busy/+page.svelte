@@ -142,8 +142,8 @@
   .link { background: none; border: none; color: var(--accent); padding: 2px; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
   .chips button { height: 32px; padding: 0 14px; border-radius: 16px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
-  .chips button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
-  .day.today { border-color: #b8c8f2; }
+  .chips button.on { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+  .day.today { border-color: var(--today-line); }
   .grid { display: grid; grid-template-columns: 76px 1fr; gap: 6px 8px; align-items: center; }
   .axis { position: relative; height: 14px; }
   .axis span { position: absolute; transform: translateX(-50%); font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -153,8 +153,8 @@
   .track { position: relative; height: 22px; background: var(--subtle); border-radius: 6px; overflow: hidden; }
   .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-strong); opacity: .6; }
   .blk { position: absolute; top: 3px; bottom: 3px; border-radius: 4px; opacity: .9; min-width: 3px; }
-  .ftrack { background: #f3f8f5; }
-  .fblk { background: #57b386; }
+  .ftrack { background: var(--free-bg); }
+  .fblk { background: var(--free-fill); }
   .allday { margin-top: -4px; }
   @media (max-width: 420px) { .grid { grid-template-columns: 58px 1fr; } }
 </style>

@@ -84,7 +84,7 @@
   .rsrc { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
   .rroute { padding: 4px 0 4px 16px; display: flex; flex-direction: column; gap: 6px; }
   .rroute.off .small { color: var(--ink-3); }
-  select { height: 36px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; padding: 0 8px; font-size: 13px; }
+  select { height: 36px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--field); padding: 0 8px; font-size: 13px; }
   .opts { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: var(--ink-2); }
   .opts label { display: flex; align-items: center; gap: 6px; }
   .opts input { width: 64px; height: 36px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 8px; }

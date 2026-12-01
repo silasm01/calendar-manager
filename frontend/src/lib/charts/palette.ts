@@ -1,9 +1,23 @@
-// Chart colours (validated with the dataviz validator, light surface #fff).
+import { store } from '../state.svelte';
+
+// Chart colours, checked with the dataviz validator (light surface #fff, dark #1b1d21).
 // Categorical slots in fixed order; never cycled. Text never uses these.
-export const SERIES = ['#257de0', '#f47230', '#00b894'];
-// Sequential blue, light -> dark (for magnitude).
-export const BLUE = ['#cce3fd', '#b6d5f8', '#9dc8f7', '#84b9f3', '#6aabf1', '#519ced', '#338ced', '#257de0', '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'];
-export const GRID = '#ecece8';
+// Dark mode uses the same hues, stepped for the dark surface (not an automatic flip).
+const SERIES_LIGHT = ['#257de0', '#f47230', '#00b894'];
+const SERIES_DARK = ['#338ced', '#e76624', '#00a888'];
+/** The categorical slots for the current theme. */
+export function series(): string[] {
+  return store.dark ? SERIES_DARK : SERIES_LIGHT;
+}
+/** @deprecated use series(); kept for the light default */
+export const SERIES = SERIES_LIGHT;
+
+// Sequential blue for magnitude: near zero recedes toward the surface, more stands out.
+const HEAT_LIGHT = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'];
+const HEAT_DARK = ['#173257', '#1a4a8a', '#1f5fb0', '#2a74d2', '#3d8bea', '#6aabf1', '#b6d5f8'];
+export function heatSteps(): string[] {
+  return store.dark ? HEAT_DARK : HEAT_LIGHT;
+}
 
 /** A clean step (1, 2 or 5 × 10^k) so that about `n` steps reach v. */
 export function niceStep(v: number, n = 4): number {

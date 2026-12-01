@@ -1,8 +1,9 @@
 <script lang="ts">
   import Tip from './Tip.svelte';
-  import { GRID, SERIES, fmt, niceMax, ticks } from './palette';
+  import { fmt, niceMax, ticks, series as seriesColors } from './palette';
 
-  let { labels, values, unit = '', color = SERIES[0] }: { labels: string[]; values: number[]; unit?: string; color?: string } = $props();
+  let { labels, values, unit = '', color: given }: { labels: string[]; values: number[]; unit?: string; color?: string } = $props();
+  const color = $derived(given ?? seriesColors()[0]);
   let w = $state(320);
   const H = 170, padL = 30, padB = 22, padT = 16;
   const max = $derived(niceMax(Math.max(1, ...values)));
@@ -23,7 +24,7 @@
 <div class="chart" bind:clientWidth={w}>
   <svg width={w} height={H} role="img" aria-label="Columns">
     {#each ticks(max) as t}
-      <line x1={padL} x2={w} y1={y(t)} y2={y(t)} stroke={GRID} stroke-width="1" />
+      <line x1={padL} x2={w} y1={y(t)} y2={y(t)} style="stroke: var(--grid)" stroke-width="1" />
       <text x={padL - 6} y={y(t) + 3} text-anchor="end" class="ax">{fmt(t)}</text>
     {/each}
     {#each labels as lab, i}
@@ -38,7 +39,7 @@
       {/if}
       <text x={x + bw / 2} y={H - 6} text-anchor="middle" class="ax">{lab}</text>
     {/each}
-    <line x1={padL} x2={w} y1={y(0)} y2={y(0)} stroke="#d6d6d0" stroke-width="1" />
+    <line x1={padL} x2={w} y1={y(0)} y2={y(0)} style="stroke: var(--axis)" stroke-width="1" />
   </svg>
   {#if hover !== null}
     <Tip x={padL + band * hover + band / 2} y={y(values[hover])} width={w} title={labels[hover]}

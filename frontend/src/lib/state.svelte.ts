@@ -6,8 +6,42 @@ export const store = $state({
   sources: [] as Source[],
   toast: '' as string,
   toastKind: 'ok' as 'ok' | 'error',
-  holidays: {} as Record<string, { name: string; kind: 'public' | 'observed' }>
+  holidays: {} as Record<string, { name: string; kind: 'public' | 'observed' }>,
+  theme: 'system' as Theme,   // the choice in Settings → Appearance
+  dark: false                 // what is shown now
 });
+
+export type Theme = 'system' | 'light' | 'dark';
+const THEME_KEY = 'calmanage-theme';
+const THEME_COLOR = { light: '#F6F6F3', dark: '#111215' };
+
+function applyTheme() {
+  const sys = typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches;
+  store.dark = store.theme === 'dark' || (store.theme === 'system' && sys);
+  const root = document.documentElement;
+  if (store.theme === 'system') delete root.dataset.theme;
+  else root.dataset.theme = store.theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', store.dark ? THEME_COLOR.dark : THEME_COLOR.light);
+}
+
+/** Read the saved theme and follow the system setting while it is "system". */
+export function initTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY) as Theme | null;
+    if (saved === 'light' || saved === 'dark' || saved === 'system') store.theme = saved;
+  } catch { /* storage can be off: use the system setting */ }
+  applyTheme();
+  const mq = matchMedia('(prefers-color-scheme: dark)');
+  const on = () => applyTheme();
+  mq.addEventListener('change', on);
+  return () => mq.removeEventListener('change', on);
+}
+
+export function setTheme(t: Theme) {
+  store.theme = t;
+  try { localStorage.setItem(THEME_KEY, t); } catch { /* not kept; works for this visit */ }
+  applyTheme();
+}
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(message: string, kind: 'ok' | 'error' = 'ok') {
@@ -61,12 +95,13 @@ export function sourceName(key: string): string {
 }
 
 /** Text in the source colour, darkened for contrast on white. */
+/** A text colour from a calendar colour: darker on the light theme, lighter on the dark one. */
 export function inkFor(hex: string): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return '#4A4F57';
+  if (!m) return 'var(--ink-2)';
   const n = parseInt(m[1], 16);
-  const f = 0.8;
-  const r = Math.round(((n >> 16) & 255) * f), g = Math.round(((n >> 8) & 255) * f), b = Math.round((n & 255) * f);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const [r, g, b] = store.dark ? ch.map((c) => Math.round(c + (255 - c) * 0.45)) : ch.map((c) => Math.round(c * 0.8));
   return `rgb(${r}, ${g}, ${b})`;
 }
 
