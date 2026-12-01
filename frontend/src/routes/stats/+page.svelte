@@ -76,7 +76,7 @@
   <h1>Statistics</h1>
 
   {#if off}
-    <section class="card"><p class="small">The Statistics module is off. Turn it on in <a href="/settings">Settings → Modules</a>.</p></section>
+    <section class="card"><p class="small">The Statistics module is off. Turn it on in <a href="/settings/modules">Settings → Modules</a>.</p></section>
   {:else}
     <div class="filters" role="radiogroup" aria-label="Time range">
       <div class="segmented">

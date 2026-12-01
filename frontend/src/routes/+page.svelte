@@ -7,6 +7,8 @@
   import EventSheet from '$lib/EventSheet.svelte';
   import Icon from '$lib/Icon.svelte';
   import HolidayTag from '$lib/HolidayTag.svelte';
+  import WeekView from '$lib/WeekView.svelte';
+  import { nav } from '$lib/nav.svelte';
   import { color, inkFor, loadSources, savedMessage, sourceName, store, toast } from '$lib/state.svelte';
 
   type Item = { lead: EventItem; count: number };
@@ -23,6 +25,11 @@
   let snoozed = $state<EventItem[]>([]);
   let showSnoozed = $state(false);
 
+  // Wide screens: the week is beside the inbox. A click on a card shows that event in the week.
+  let picked = $state<{ key: string; start: string } | null>(null);
+  let weekVersion = $state(0);
+  const pick = (e: EventItem) => (picked = picked?.key === e.key ? null : { key: e.key, start: e.start });
+
   async function load() {
     api<Problem[]>('/api/problems').then((p) => (problems = p)).catch(() => {});
     api<EventItem[]>('/api/inbox?include_snoozed=1').then((all) => {
@@ -31,6 +38,8 @@
     }).catch(() => {});
     try {
       events = await api<EventItem[]>('/api/inbox');
+      store.waiting = events.length;
+      weekVersion++;
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {
@@ -118,6 +127,7 @@
 
 <svelte:head><title>Inbox · CalManage</title></svelte:head>
 
+<div class="split" class:on={nav.split}>
 <div class="page">
   <header class="head">
     <div class="between">
@@ -134,7 +144,7 @@
       <a class="banner" href={pr.link}><Icon name="warn" size={16} /><span><strong>{pr.title}</strong>{pr.detail ? ` · ${pr.detail}` : ''}</span></a>
     {:else}
       {#if failing.length}
-        <div class="banner"><Icon name="warn" size={16} /><span>Sync failed for {failing.map((s) => s.name).join(', ')}. See Settings.</span></div>
+        <a class="banner" href="/settings/calendars"><Icon name="warn" size={16} /><span>Sync failed for {failing.map((s) => s.name).join(', ')}. See Settings → Calendars.</span></a>
       {/if}
     {/each}
     {#if store.sources.length > 1}
@@ -153,16 +163,17 @@
     {#if changed.length}
       <div class="eyebrow">Changed</div>
       {#each changed as e (e.key)}
-        <article class="card warn">
+        <article class="card warn" class:sel={picked?.key === e.key}>
           <div class="between">
             <span class="src" style="color: {inkFor(color(e.source))}"><span class="dot" style="background: {color(e.source)}"></span>{sourceName(e.source)}</span>
             <span class="pill warn">Needs a check</span>
           </div>
-          <div>
+          <svelte:element this={nav.split ? 'button' : 'div'} class="pick" onclick={nav.split ? () => pick(e) : undefined}
+            aria-pressed={nav.split ? picked?.key === e.key : undefined} role={nav.split ? undefined : 'none'}>
             <div class="title">{e.title || '(no title)'}</div>
             <div class="muted small">{when(e)}</div>
             {#if e.conflict}<div class="small conflict">{e.conflict}</div>{/if}
-          </div>
+          </svelte:element>
           <div class="row">
             <button class="btn primary grow" disabled={working === e.key} onclick={() => quick(e, 'share')}>Update copy</button>
             <button class="btn" onclick={() => (open = e.key)}>Details</button>
@@ -176,7 +187,7 @@
       <div class="eyebrow dayhead">{dayLabel(day)} <HolidayTag {day} /></div>
       {#each items as it (it.lead.key)}
         {@const e = it.lead}
-        <article class="card">
+        <article class="card" class:sel={picked?.key === e.key}>
           <div class="between">
             <span class="src" style="color: {inkFor(color(e.source))}"><span class="dot" style="background: {color(e.source)}"></span>{sourceName(e.source)}</span>
             {#if it.count > 1}
@@ -185,10 +196,11 @@
               <span class="tiny">All day</span>
             {/if}
           </div>
-          <div>
+          <svelte:element this={nav.split ? 'button' : 'div'} class="pick" onclick={nav.split ? () => pick(e) : undefined}
+            aria-pressed={nav.split ? picked?.key === e.key : undefined} role={nav.split ? undefined : 'none'}>
             <div class="title">{e.title || '(no title)'}</div>
             <div class="muted small">{when(e)}{it.count > 1 ? ' · first date' : ''}</div>
-          </div>
+          </svelte:element>
           <div class="row">
             {#if it.count > 1}
               <button class="btn primary grow" disabled={working === e.key} onclick={() => quick(e, 'share', true)}>Share all</button>
@@ -220,10 +232,18 @@
     {#if !loading && events.length === 0}
       <div class="empty">
         <p>All done. New events show here after the next sync.</p>
-        <a href="/week">Open the week view</a>
+        {#if !nav.split}<a href="/week">Open the week view</a>{/if}
       </div>
     {/if}
   </div>
+</div>
+
+{#if nav.split}
+  <aside class="weekcol" aria-label="Week">
+    <WeekView focus={picked} version={weekVersion} compact onchanged={load} />
+    {#if events.length}<p class="tiny hint">Click an event in the inbox to see it in the week.</p>{/if}
+  </aside>
+{/if}
 </div>
 
 {#if open}
@@ -235,6 +255,14 @@
   .later-toggle { align-self: center; }
   .snz { padding: 8px 12px; }
   .page { max-width: 640px; margin: 0 auto; }
+  .pick { all: unset; display: block; width: 100%; box-sizing: border-box; text-align: left; cursor: default; }
+  button.pick { cursor: pointer; border-radius: 8px; }
+  button.pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .split.on { display: grid; grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .split.on .page { max-width: none; margin: 0; padding-bottom: 24px; }
+  .weekcol { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; padding: 22px 2px 16px; box-sizing: border-box; }
+  .hint { margin: 8px 4px 0; }
   .head { padding: 24px 4px 10px; display: flex; flex-direction: column; gap: 10px; }
   .head p { margin: 0; }
   .sync { border-radius: 18px; font-size: 12px; color: var(--ink-2); }

@@ -8,7 +8,8 @@ export const store = $state({
   toastKind: 'ok' as 'ok' | 'error',
   holidays: {} as Record<string, { name: string; kind: 'public' | 'observed' }>,
   theme: 'system' as Theme,   // the choice in Settings → Appearance
-  dark: false                 // what is shown now
+  dark: false,                // what is shown now
+  waiting: null as number | null // events that need a decision (badge in the menu)
 });
 
 export type Theme = 'system' | 'light' | 'dark';
@@ -41,6 +42,11 @@ export function setTheme(t: Theme) {
   store.theme = t;
   try { localStorage.setItem(THEME_KEY, t); } catch { /* not kept; works for this visit */ }
   applyTheme();
+}
+
+/** The number for the inbox badge. The inbox page also sets it after each load. */
+export async function loadWaiting() {
+  try { store.waiting = (await api<unknown[]>('/api/inbox')).length; } catch { /* keep the old number */ }
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;

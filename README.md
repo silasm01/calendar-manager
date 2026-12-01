@@ -36,7 +36,7 @@ calmanage cannot change a calendar by accident:
 1. All reads use an HTTP client that refuses `PUT`, `POST`, `DELETE` and
    every other method that can change data.
 2. Every change to a target is first a **planned write** in the database,
-   with the exact iCalendar text. You can see them on the Settings page or
+   with the exact iCalendar text. You can see them in Settings → Write safety or
    with `calmanage planned --payload`.
 3. A planned write is sent only when **both** locks are open:
    `CALMANAGE_WRITE_MODE=live` **and** "Allow writes" on the target
@@ -75,11 +75,24 @@ curl http://127.0.0.1:8000/health
 Put it behind your reverse proxy with HTTPS. The session cookie is marked
 `Secure` when the proxy sends `X-Forwarded-Proto: https`.
 
+## The menu
+
+- **Phone:** tabs at the bottom, and **More** for all other pages and
+  Settings. Choose the tabs in More → Change the menu. There is no limit;
+  with more than five tabs the bar scrolls to the side. The choice is kept
+  on each device.
+- **Computer (900 px and wider):** a side rail with icons. The arrow at the
+  bottom shows the names. From 1180 px, the inbox and the week are on one
+  page: click an inbox card to see the event in the week.
+- **Settings** is a list of parts (Calendars, Notifications, Appearance,
+  Modules, Write safety, Backups). On a phone each part is its own page; on a
+  computer the part opens beside the list.
+
 ## Configuration
 
 Sources, targets and routes live in the database. You set them up in the
-app: **Settings → Calendars** (add, change, test, delete) and **Settings →
-Routes**. `config.yaml` is optional: when the database has no source or
+app: **Settings → Calendars** (add, change, test, delete; tap a source to
+set where it sends copies). `config.yaml` is optional: when the database has no source or
 target yet, the app fills it from that file once. After that, changes in
 `config.yaml` do nothing; change them in the app.
 
@@ -286,7 +299,8 @@ modes:
 - **Always**: every event is copied, with no decision. Use it for work
   shifts.
 
-Set routes in the app: **Settings → Routes**. The routes in `config.yaml`
+Set routes in the app: **Settings → Calendars**, then tap the source
+("Sends copies to"). The routes in `config.yaml`
 are only the starting point for the first start; after that the app keeps
 your choices. A change updates the copies of future events at once (as
 planned writes in dry-run mode).

@@ -75,7 +75,7 @@
   </div>
 
   {#if off}
-    <section class="card"><p class="small">The Who is busy module is off. Turn it on in <a href="/settings">Settings → Modules</a>.</p></section>
+    <section class="card"><p class="small">The Who is busy module is off. Turn it on in <a href="/settings/modules">Settings → Modules</a>.</p></section>
   {:else if wk}
     <div class="between nav">
       <button class="btn small" aria-label="Previous week" onclick={() => shift(-7)}><Icon name="left" size={18} /></button>
@@ -89,7 +89,7 @@
         <button class:on={chosen.includes(s.key)} onclick={() => toggle(s.key)}><span class="dot" style="background: {s.color}"></span>{s.name}</button>
       {/each}
     </div>
-    <p class="tiny">Free time between {wk.day_start} and {wk.day_end}, at least {dur(wk.min_free)}. Change this in Settings → Modules.</p>
+    <p class="tiny">Free time between {wk.day_start} and {wk.day_end}, at least {dur(wk.min_free)}. Change this in <a href="/settings/modules">Settings → Modules</a>.</p>
 
     {#each wk.days as d (d.date)}
       <section class="card day" class:today={d.date === today} aria-label={dayName(d.date)}>

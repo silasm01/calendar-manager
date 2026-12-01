@@ -415,4 +415,4 @@ def daily_summary(session: Session, settings: Settings, now: datetime | None = N
 def send_test(session: Session, settings: Settings, sender: Sender | None = None) -> int:
     sender = sender or webpush_sender(session, settings)
     return send_all(session, {"title": "CalManage", "body": "Test: notifications work on this device.",
-                              "tag": "test", "url": "/settings", "actions": [], "token": None}, sender)
+                              "tag": "test", "url": "/settings/notifications", "actions": [], "token": None}, sender)

@@ -95,7 +95,7 @@ class SameSystemModule(Module):
             if age is None or age > limit:
                 text = f"no good scrape for {age:.0f} h" if age is not None else "no good scrape yet"
                 out.append(Problem(f"samesystem-old|{p.key}|{last or 0}", "samesystem", f"{p.config.name}: {text}",
-                                   st.get("last_error") or "", "/settings"))
+                                   st.get("last_error") or "", "/settings/modules"))
         return out
 
     def router(self, ctx):

@@ -154,7 +154,7 @@
             <span class="pill" class:dry={!t.live}>{t.live ? 'live' : 'dry run'}</span>
           </div>
         {:else}
-          <div class="small muted">No route from this source. Add one in Settings → Routes.</div>
+          <div class="small muted">No route from this source. Add one in <a href="/settings/calendars">Settings → Calendars</a>: tap the calendar.</div>
         {/each}
         {#if ev.is_recurring && ev.series_count > 1}
           <label class="check"><input type="checkbox" bind:checked={series} /> Apply to all {ev.series_count} dates in this series</label>

@@ -5,12 +5,14 @@
   import { loadSources, toast } from './state.svelte';
   import PluginForm from './PluginForm.svelte';
   import Sheet from './Sheet.svelte';
+  import Routes, { type RouteState } from './Routes.svelte';
 
   let { onchange }: { onchange?: () => void } = $props();
 
   let catalog = $state<Catalog | null>(null);
   let sources = $state<SourceSetup[]>([]);
   let targets = $state<TargetSetup[]>([]);
+  let rt = $state<RouteState | null>(null);   // routes: which calendar sends copies to which
 
   type Edit = { what: 'source' | 'target'; isNew: boolean; data: Record<string, any> };
   let edit = $state<Edit | null>(null);
@@ -20,8 +22,9 @@
   let confirmDelete = $state(false);
 
   async function load() {
-    [catalog, sources, targets] = await Promise.all([
-      api<Catalog>('/api/catalog'), api<SourceSetup[]>('/api/config/sources'), api<TargetSetup[]>('/api/config/targets')]);
+    [catalog, sources, targets, rt] = await Promise.all([
+      api<Catalog>('/api/catalog'), api<SourceSetup[]>('/api/config/sources'), api<TargetSetup[]>('/api/config/targets'),
+      api<RouteState>('/api/routes')]);
   }
   onMount(load);
 
@@ -29,6 +32,11 @@
   const info = $derived<PluginInfo | undefined>(kinds.find((k) => k.kind === edit?.data.kind));
   const label = (what: 'source' | 'target', kind: string) =>
     (what === 'source' ? catalog?.sources : catalog?.targets)?.find((k) => k.kind === kind)?.label ?? kind;
+
+  const MODE = { ask: 'Ask me', always: 'Always' } as const;
+  const SHOWS = { busy: 'Busy', title: 'Title', full: 'Full details' } as const;
+  const routesOf = (key: string) => (rt?.routes ?? []).filter((r) => r.source_key === key && r.enabled)
+    .map((r) => ({ ...r, name: rt?.targets.find((t) => t.key === r.target_key)?.name ?? r.target_key }));
 
   const COLORS = ['#0B7A84', '#7444C0', '#C2571A', '#2457D6', '#1F8A5B', '#B3261E', '#8A6D00', '#5C616A'];
 
@@ -124,6 +132,11 @@
         {:else if !s.last_sync}<span class="small muted">Not synced yet</span>
         {:else if s.last_sync.ok}<span class="small muted">OK · {ago(s.last_sync.finished_at ?? s.last_sync.started_at)} · {s.last_sync.seen} events</span>
         {:else}<span class="small err">Failed {ago(s.last_sync.finished_at ?? s.last_sync.started_at)}: {s.last_sync.error}</span>{/if}
+        {#each routesOf(s.key) as r (r.target_key)}
+          <span class="route small">→ {r.name} · {MODE[r.mode]} · {SHOWS[r.default_privacy]}{r.buffer_before || r.buffer_after ? ' · buffer' : ''}</span>
+        {:else}
+          <span class="route small muted">Sends no copies</span>
+        {/each}
       </span>
       <span class="tiny">Edit</span>
     </button>
@@ -176,6 +189,13 @@
       <label class="check"><input type="checkbox" bind:checked={edit.data.protect} /> Protected (for example work shifts)</label>
       <p class="tiny">Its events need no decision, and other events that move onto them are not updated by themselves.</p>
       <label class="check"><input type="checkbox" bind:checked={edit.data.enabled} /> Sync this source</label>
+      {#if !edit.isNew}
+        <div class="sends">
+          <div class="eyebrow">Sends copies to</div>
+          <p class="tiny">These changes are saved at once. You do not need to push Save.</p>
+          <Routes source={edit.data.key} bind:st={rt} />
+        </div>
+      {/if}
     {:else}
       <label class="check"><input type="checkbox" bind:checked={edit.data.allow_writes} /> Allow writes</label>
       <p class="tiny">The second write lock. Changes are sent only when this is on and CALMANAGE_WRITE_MODE is live.</p>
@@ -200,6 +220,9 @@
   .item .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .item .row { flex-wrap: wrap; }
   .wrap { flex-wrap: wrap; }
+  .route { color: var(--ink-2); }
+  .route.muted { color: var(--ink-3); }
+  .sends { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
   .sw { width: 32px; height: 32px; border-radius: 16px; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
   .sw.on { box-shadow: 0 0 0 2px var(--ink); }
   p { margin: 0; }

@@ -51,7 +51,7 @@ def find(session: Session, now: datetime | None = None, ctx=None) -> list[Proble
                                      .order_by(col(SyncRun.id).desc())).first()
             out.append(Problem(f"sync-failed|{src.key}|{ok_before.id if ok_before else 0}", "sync-failed",
                                f"Sync failed: {src.name}",
-                               f"{FAIL_LIMIT} failed syncs in a row. {last[0].error[:160]}"))
+                               f"{FAIL_LIMIT} failed syncs in a row. {last[0].error[:160]}", "/settings/calendars"))
 
     names = {t.key: t.name for t in session.exec(select(Target)).all()}
     failed = session.exec(select(PlannedWrite).where(PlannedWrite.status == "failed",
@@ -65,12 +65,12 @@ def find(session: Session, now: datetime | None = None, ctx=None) -> list[Proble
         n = len(writes)
         out.append(Problem(f"write-failed|{tkey}|{day}", "write-failed",
                            f"{n} {'write' if n == 1 else 'writes'} to {names.get(tkey, tkey)} failed",
-                           writes[0].error[:200]))
+                           writes[0].error[:200], "/settings/writes"))
 
     from .backup import last_error
     err = last_error(session)
     if err:
-        out.append(Problem(f"backup-failed|{now:%Y%m%d}", "backup-failed", "The nightly backup failed", err))
+        out.append(Problem(f"backup-failed|{now:%Y%m%d}", "backup-failed", "The nightly backup failed", err, "/settings/backups"))
 
     if ctx is None:
         from .context import current
@@ -81,5 +81,6 @@ def find(session: Session, now: datetime | None = None, ctx=None) -> list[Proble
                 try:
                     out.extend(mod.problems(ctx, session, now))
                 except Exception as exc:  # noqa: BLE001
-                    out.append(Problem(f"module|{mod.key}", mod.key, f"{mod.name}: check failed", str(exc)[:200]))
+                    out.append(Problem(f"module|{mod.key}", mod.key, f"{mod.name}: check failed", str(exc)[:200],
+                                       "/settings/modules"))
     return out

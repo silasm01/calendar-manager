@@ -1,17 +1,22 @@
+<script lang="ts" module>
+  export type Route = { source_key: string; target_key: string; enabled: boolean; mode: 'ask' | 'always';
+    default_privacy: 'busy' | 'title' | 'full'; buffer_before: number; buffer_after: number };
+  export type RouteState = { sources: { key: string; name: string; color: string }[];
+    targets: { key: string; name: string; kind: string; live: boolean }[]; routes: Route[] };
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from './api';
   import { savedMessage, toast } from './state.svelte';
 
-  type Route = { source_key: string; target_key: string; enabled: boolean; mode: 'ask' | 'always';
-    default_privacy: 'busy' | 'title' | 'full'; buffer_before: number; buffer_after: number };
-  type State = { sources: { key: string; name: string; color: string }[];
-    targets: { key: string; name: string; kind: string; live: boolean }[]; routes: Route[] };
-
-  let st = $state<State | null>(null);
+  type State = RouteState;
+  // source: show only the routes of this source (in its edit sheet).
+  let { source, st = $bindable(null) }: { source?: string; st?: State | null } = $props();
   let busy = $state(false);
 
-  onMount(async () => (st = await api<State>('/api/routes')));
+  onMount(async () => { if (!st) st = await api<State>('/api/routes'); });
+  const shownSources = $derived(st ? st.sources.filter((s) => !source || s.key === source) : []);
 
   function route(s: string, t: string): Route {
     return st!.routes.find((r) => r.source_key === s && r.target_key === t)
@@ -42,9 +47,9 @@
 </script>
 
 {#if st}
-  {#each st.sources as s (s.key)}
-    <div class="rsrc">
-      <div class="row"><span class="dot" style="background:{s.color}"></span><strong>{s.name}</strong></div>
+  {#each shownSources as s (s.key)}
+    <div class="rsrc" class:solo={!!source}>
+      {#if !source}<div class="row"><span class="dot" style="background:{s.color}"></span><strong>{s.name}</strong></div>{/if}
       {#each st.targets as t (t.key)}
         {@const r = route(s.key, t.key)}
         <div class="rroute" class:off={!r.enabled}>
@@ -71,8 +76,12 @@
             </div>
           {/if}
         </div>
+      {:else}
+        <div class="small muted">No calendars to write to yet. Add one under "Write to".</div>
       {/each}
     </div>
+  {:else}
+    {#if source}<div class="small muted">Save the calendar first.</div>{/if}
   {/each}
   <p class="tiny">Ask me: you decide each event. Always: every event goes, with no decision (for example work shifts).
     A change updates the copies of future events at once.</p>
@@ -82,6 +91,9 @@
 
 <style>
   .rsrc { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .rsrc.solo { border-top: none; padding: 0; }
+  .rsrc.solo .rroute { padding-left: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+  .rsrc.solo .rroute:first-child { border-top: none; padding-top: 0; }
   .rroute { padding: 4px 0 4px 16px; display: flex; flex-direction: column; gap: 6px; }
   .rroute.off .small { color: var(--ink-3); }
   select { height: 36px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--field); padding: 0 8px; font-size: 13px; }

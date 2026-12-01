@@ -93,7 +93,7 @@
   </div>
 
   {#if off}
-    <section class="card"><p class="small">The Work hours & pay module is off. Turn it on in <a href="/settings">Settings → Modules</a>.</p></section>
+    <section class="card"><p class="small">The Work hours & pay module is off. Turn it on in <a href="/settings/modules">Settings → Modules</a>.</p></section>
   {:else if sm}
     <div class="between nav">
       <button class="btn small" aria-label="Previous period" onclick={() => go(sm!.period.prev)}><Icon name="left" size={18} /></button>

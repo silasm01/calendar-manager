@@ -223,3 +223,22 @@ h2 { font-size: 22px; }
 .toggle input:checked + span::after { transform: translateX(18px); }
 .toggle input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 a.banner { text-decoration: none; }
+
+/* Lists of links (More, Settings hub) */
+.listcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.li { display: flex; gap: 12px; align-items: center; min-height: 58px; padding: 9px 14px; text-decoration: none; color: var(--ink);
+  border: none; border-top: 1px solid var(--line); background: none; width: 100%; box-sizing: border-box; text-align: left; font: inherit; }
+.li:first-child { border-top: none; }
+a.li:hover, button.li:hover { background: var(--subtle); }
+.li[aria-current='page'] { background: var(--dry-bg); }
+.lic { width: 36px; height: 36px; flex: none; border-radius: 10px; background: var(--subtle); color: var(--ink-2);
+  display: flex; align-items: center; justify-content: center; }
+.lt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lt b { font-weight: 600; font-size: 15px; }
+.lt small { font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chev { color: var(--ink-3); display: inline-flex; flex: none; }
+.listhead { font-size: 12px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.6px; margin: 14px 4px 6px; }
+.backlink { display: inline-flex; align-items: center; gap: 2px; color: var(--accent-ink); font-size: 14px; text-decoration: none;
+  min-height: 40px; margin-left: -6px; padding-right: 8px; }
+.pagehead { padding: 18px 0 10px; display: flex; flex-direction: column; gap: 2px; }
+.pagehead h1 { margin: 0; }
