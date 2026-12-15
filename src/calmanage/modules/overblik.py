@@ -4,9 +4,8 @@ Overblik shows a card (events waiting for a decision, the next events, problems)
 tools (read the inbox and the coming events; with write: share, skip, sync), and gives Home
 Assistant the same sensors as the Home Assistant module.
 
-With Central (CENTRAL_URL and CENTRAL_TOKEN in .env), Central calls CalManage with that one token.
-Without it, Overblik uses its own token, made here (Settings → Modules → Overblik); only hashes are
-kept, in this module's settings. The contract code is overblik-kit, installed from its public repo.
+Central calls CalManage with its one token (CENTRAL_URL and CENTRAL_TOKEN in .env); Central decides
+what Claude may change. The contract code is overblik-kit, installed from its public repo.
 """
 
 from __future__ import annotations
@@ -19,30 +18,12 @@ from sqlmodel import Session, col, select
 
 from .. import __version__, decisions, problems
 from ..models import Decision, Event, Route, Source, State
-from overblik_kit import CentralLink, OverblikApp, ScopedTokens, ToolError, ToolRegistry, build_router
+from overblik_kit import CentralLink, OverblikApp, ToolError, ToolRegistry, build_router
 from overblik_kit.contract import Badge, HassEntity, Headline, Row, Rows
-from . import Module, get_settings, register, save
+from . import Module, register
 
 KEY = "overblik"
 LINK = CentralLink.from_env()
-
-
-class ModuleTokenStore:
-    """The token hashes, in the module's own settings (key "tokens")."""
-
-    def __init__(self, ctx):
-        self.ctx = ctx
-
-    def load(self) -> dict:
-        with self.ctx.session() as s:
-            return dict(get_settings(s, KEY).get("tokens") or {})
-
-    def save(self, data: dict) -> None:
-        from ..db import session_scope
-        with session_scope(self.ctx.engine) as s:
-            st = get_settings(s, KEY)
-            st["tokens"] = data
-            save(s, KEY, settings=st, raw=True)
 
 
 def _when(ev: Event, tz) -> str:
@@ -199,20 +180,14 @@ def make_app(ctx) -> OverblikApp:
                        version=__version__, summary=summary, tools=tools, hass=hass)
 
 
-class TokenBody(BaseModel):
-    write: bool = False
-    hass: bool = True
-
-
 @register
 class OverblikModule(Module):
     key = KEY
     name = "Overblik"
-    description = ("CalManage in Overblik, the hub app: a card with waiting and coming events, tools for Claude "
-                   "(read; with write also share, skip and sync), and Home Assistant sensors.")
+    description = ("CalManage in Overblik, through Central: a card with waiting and coming events, tools for Claude "
+                   "(read; with write, set in Overblik, also share, skip and sync), and Home Assistant sensors.")
 
     def router(self, ctx):
-        tokens = ScopedTokens(ModuleTokenStore(ctx), central=LINK)
         ov = make_app(ctx)
 
         def address(request: Request) -> None:
@@ -220,23 +195,12 @@ class OverblikModule(Module):
             proto = request.headers.get("x-forwarded-proto", request.url.scheme)
             ov.url = f"{proto}://{request.headers.get('host', request.url.netloc)}"
 
-        public = build_router(ov, tokens)
+        public = build_router(ov, LINK)
         login = APIRouter(prefix="/api/m/overblik", dependencies=[*ctx.protected, ctx.module_required(self.key)])
 
         @login.get("/info")
         def info():
-            have = tokens.store.load().get("overblik")
-            return {"token": have is not None, "scopes": (have or {}).get("scopes", []), "central": LINK.enabled}
-
-        @login.post("/token")
-        def new_token(body: TokenBody):
-            scopes = ["read"] + (["write"] if body.write else []) + (["hass"] if body.hass else [])
-            return {"token": tokens.issue("overblik", scopes), "scopes": scopes}
-
-        @login.delete("/token")
-        def remove_token():
-            tokens.revoke("overblik")
-            return {"ok": True}
+            return {"central": LINK.enabled}
 
         r = APIRouter()
         r.include_router(public, dependencies=[ctx.module_required(self.key), Depends(address)])
