@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "calmanage"
-version = "0.9.2"
+version = "0.10.0"
 description = "Share busy time between calendars, one decision at a time."
 readme = "README.md"
 license = { text = "MIT" }
@@ -21,6 +21,7 @@ dependencies = [
     "pyyaml>=6.0",
     "alembic>=1.13",
     "pywebpush>=2.0",
+    "overblik-kit @ git+https://github.com/silasm01/overblik-kit@78d9179343c8ce1435b1ac24740bcb21a378144b#subdirectory=python",
 ]
 
 [project.optional-dependencies]

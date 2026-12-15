@@ -4,9 +4,9 @@ Overblik shows a card (events waiting for a decision, the next events, problems)
 tools (read the inbox and the coming events; with write: share, skip, sync), and gives Home
 Assistant the same sensors as the Home Assistant module.
 
-Overblik uses its own token (made here, in Settings → Modules → Overblik). Only hashes of the
-tokens are kept, in this module's settings. The contract code comes from overblik-kit (copied into
-calmanage/overblik_kit by overblik-kit/scripts/vendor.py).
+With Central (CENTRAL_URL and CENTRAL_TOKEN in .env), Central calls CalManage with that one token.
+Without it, Overblik uses its own token, made here (Settings → Modules → Overblik); only hashes are
+kept, in this module's settings. The contract code is overblik-kit, installed from its public repo.
 """
 
 from __future__ import annotations
@@ -19,11 +19,12 @@ from sqlmodel import Session, col, select
 
 from .. import __version__, decisions, problems
 from ..models import Decision, Event, Route, Source, State
-from ..overblik_kit import OverblikApp, ScopedTokens, ToolError, ToolRegistry, build_router
-from ..overblik_kit.contract import Badge, HassEntity, Headline, Row, Rows
+from overblik_kit import CentralLink, OverblikApp, ScopedTokens, ToolError, ToolRegistry, build_router
+from overblik_kit.contract import Badge, HassEntity, Headline, Row, Rows
 from . import Module, get_settings, register, save
 
 KEY = "overblik"
+LINK = CentralLink.from_env()
 
 
 class ModuleTokenStore:
@@ -211,7 +212,7 @@ class OverblikModule(Module):
                    "(read; with write also share, skip and sync), and Home Assistant sensors.")
 
     def router(self, ctx):
-        tokens = ScopedTokens(ModuleTokenStore(ctx))
+        tokens = ScopedTokens(ModuleTokenStore(ctx), central=LINK)
         ov = make_app(ctx)
 
         def address(request: Request) -> None:
@@ -225,7 +226,7 @@ class OverblikModule(Module):
         @login.get("/info")
         def info():
             have = tokens.store.load().get("overblik")
-            return {"token": have is not None, "scopes": (have or {}).get("scopes", [])}
+            return {"token": have is not None, "scopes": (have or {}).get("scopes", []), "central": LINK.enabled}
 
         @login.post("/token")
         def new_token(body: TokenBody):

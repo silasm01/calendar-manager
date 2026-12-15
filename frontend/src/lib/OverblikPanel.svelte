@@ -3,7 +3,7 @@
   import { api } from './api';
   import { toast } from './state.svelte';
 
-  type Info = { token: boolean; scopes: string[] };
+  type Info = { token: boolean; scopes: string[]; central: boolean };
   let st = $state<Info | null>(null);
   let write = $state(false);
   let hass = $state(true);
@@ -30,6 +30,9 @@
   }
 </script>
 
+{#if st?.central}
+  <p class="small"><strong>Connected to Central</strong> (CENTRAL_URL and CENTRAL_TOKEN in .env). Central uses that token for the Overblik card, Claude and Home Assistant, so you need no token below.</p>
+{/if}
 {#if st}
   <div class="col small">
     {#if st.token && !token}<span class="muted">Token made · {st.scopes.join(', ')}</span>{/if}

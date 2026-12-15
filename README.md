@@ -169,10 +169,11 @@ marked with `@register` (see the docstring in `modules/__init__.py`).
   events and problems; tools for Claude (`calmanage__waiting`,
   `calmanage__upcoming`, `calmanage__problems`, and with write:
   `calmanage__share`, `calmanage__skip`, `calmanage__sync`); and Home
-  Assistant sensors. Settings → Modules → Overblik makes the token to paste
-  in Overblik (Settings → Apps → Add app). The contract code is copied from
-  overblik-kit into `src/calmanage/overblik_kit` by
-  `overblik-kit/scripts/vendor.py`, so the build needs no token.
+  Assistant sensors. With Central, put the two lines Overblik shows when you
+  add the app (`CENTRAL_URL`, `CENTRAL_TOKEN`) in `.env`: Central then calls
+  CalManage with that one token. Without Central, Settings → Modules →
+  Overblik makes a token to paste in Overblik. The contract code is
+  overblik-kit, installed from its public repo.
 
 ## Problems and backups
 
