@@ -1,3 +1,3 @@
 """calmanage – share busy time between calendars, one decision at a time."""
 
-__version__ = "0.9.0"
+__version__ = "0.9.1"

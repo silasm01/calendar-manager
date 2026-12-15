@@ -46,7 +46,7 @@ class ModuleTokenStore:
 
 def _when(ev: Event, tz) -> str:
     if ev.all_day:
-        return "Hele dagen"
+        return "Hele dag"
     return ev.start.replace(tzinfo=timezone.utc).astimezone(tz).strftime("%H:%M")
 
 

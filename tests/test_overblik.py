@@ -49,6 +49,16 @@ def test_overblik_module(settings, cfg, server):
                         start=now + timedelta(days=2), end=now + timedelta(days=2, hours=1)))
             s.flush()
             s.add(Decision(event_key=f"{src}|ov|", state=State.NEW))
+        # an all-day event today and a timed one: the card shows both (the time field holds at most 8 characters)
+        with session_scope(app.state.engine) as s:
+            today = now.date()
+            s.add(Event(key=f"{src}|allday|", source_key=src, uid="allday", content_hash="h", title="Juleaften",
+                        all_day=True, start_date=today.isoformat(), end_date=(today + timedelta(days=1)).isoformat(),
+                        start=now.replace(hour=0, minute=0, second=0), end=now.replace(hour=0, minute=0, second=0) + timedelta(days=1)))
+        blocks = anon.get("/overblik/summary", headers=h)
+        assert blocks.status_code == 200, blocks.text
+        rows = next(b for b in blocks.json()["blocks"] if b["type"] == "rows")["rows"]
+        assert any(r["time"] == "Hele dag" for r in rows)
         r = anon.post("/overblik/tools/skip", json={"arguments": {"key": f"{src}|ov|"}}, headers=h).json()
         assert r["ok"], r
         with session_scope(app.state.engine) as s:
