@@ -122,7 +122,7 @@ def make_app(ctx) -> OverblikApp:
                 blocks.append(Rows(rows=[Row(time=_when(ev, tz) if _day(ev, tz, today) == "I dag" else _day(ev, tz, today),
                                              text=ev.title[:60] or "(uden titel)") for ev, _ in nxt]))
             if probs:
-                blocks.append(Badge(text=f"{len(probs)} problem{'er' if len(probs) > 1 else ''}", tone="bad"))
+                blocks.append(Badge(text=f"{len(probs)} problem{'er' if len(probs) > 1 else ''}", tone="warn"))
             return blocks
 
     tools = ToolRegistry()

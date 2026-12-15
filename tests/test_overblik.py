@@ -10,7 +10,7 @@ from calmanage.models import Decision, Event, State
 from .test_api import H, client_for
 
 
-def test_overblik_module(settings, cfg, server):
+def test_overblik_module(settings, cfg, server, monkeypatch):
     c, app = client_for(settings, cfg, server)
     with c:
         assert c.get("/overblik/manifest.json").status_code == 404           # module off
@@ -59,6 +59,14 @@ def test_overblik_module(settings, cfg, server):
         assert blocks.status_code == 200, blocks.text
         rows = next(b for b in blocks.json()["blocks"] if b["type"] == "rows")["rows"]
         assert any(r["time"] == "Hele dag" for r in rows)
+        # with problems: a badge (it gave HTTP 500 with a tone the contract does not know)
+        from types import SimpleNamespace
+        from calmanage import problems
+        monkeypatch.setattr(problems, "find", lambda *a, **k: [SimpleNamespace(title="Kilden svarer ikke", detail="")] * 2)
+        res = anon.get("/overblik/summary", headers=h)
+        assert res.status_code == 200, res.text
+        assert {"type": "badge", "text": "2 problemer", "tone": "warn"} in res.json()["blocks"]
+        monkeypatch.undo()
         r = anon.post("/overblik/tools/skip", json={"arguments": {"key": f"{src}|ov|"}}, headers=h).json()
         assert r["ok"], r
         with session_scope(app.state.engine) as s:
