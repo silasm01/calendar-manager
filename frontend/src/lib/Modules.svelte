@@ -5,6 +5,7 @@
   import PluginForm from './PluginForm.svelte';
   import SameSystemPanel from './SameSystemPanel.svelte';
   import HassPanel from './HassPanel.svelte';
+  import OverblikPanel from './OverblikPanel.svelte';
   import FeedsPanel from './FeedsPanel.svelte';
 
   let { onchange }: { onchange?: () => void } = $props();
@@ -47,6 +48,7 @@
       {/if}
       {#if m.key === 'samesystem'}<SameSystemPanel />{/if}
       {#if m.key === 'hass'}<HassPanel />{/if}
+      {#if m.key === 'overblik'}<OverblikPanel />{/if}
       {#if m.key === 'feeds'}<FeedsPanel />{/if}
       {#if m.fields.length}
         <div class="form">

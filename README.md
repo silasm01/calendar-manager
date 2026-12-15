@@ -164,6 +164,15 @@ marked with `@register` (see the docstring in `modules/__init__.py`).
 - **Statistics**: decisions (by you, by push, by rules), time to decide,
   share rate per calendar, busy hours per week, a weekday × hour heatmap, and
   work hours. Each chart has a "Show numbers" table.
+- **Overblik**: CalManage in Overblik, the hub app (contract v1 under
+  `/overblik/`): a card with the events that wait for a decision, the next
+  events and problems; tools for Claude (`calmanage__waiting`,
+  `calmanage__upcoming`, `calmanage__problems`, and with write:
+  `calmanage__share`, `calmanage__skip`, `calmanage__sync`); and Home
+  Assistant sensors. Settings → Modules → Overblik makes the token to paste
+  in Overblik (Settings → Apps → Add app). The contract code is copied from
+  overblik-kit into `src/calmanage/overblik_kit` by
+  `overblik-kit/scripts/vendor.py`, so the build needs no token.
 
 ## Problems and backups
 
