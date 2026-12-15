@@ -5,6 +5,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import time_machine
 
 from calmanage.config import CalendarConfig, Settings
 from calmanage.db import init_db, make_engine, seed_from_config, session_scope
@@ -43,6 +44,14 @@ class FakeServer:
 
     def client(self) -> httpx.Client:
         return read_only_client(transport=httpx.MockTransport(self.handler))
+
+
+@pytest.fixture(autouse=True)
+def _clock():
+    """The tests' calendar (fixtures/family.ics) is around NOW. The app reads the real clock in places
+    (the inbox, push, rules), so every test runs as if it were NOW (the clock still moves)."""
+    with time_machine.travel(NOW, tick=True):
+        yield
 
 
 @pytest.fixture
